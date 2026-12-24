@@ -1,0 +1,172 @@
+namespace constructionwand
+
+// Deterministic PRNG and item-selection pools matching upstream `OrderedPool`
+// and weighted `RandomPool` (draw-without-replacement per candidate block).
+
+/// Deterministic SplitMix64 / xorshift64* generator for `RandomPool`.
+@derive(Copy, Eq)
+pub struct Rng64 {
+    /// Non-zero internal 64-bit state.
+    pub state: u64
+}
+
+/// Creates a seeded `Rng64` (maps `0` to a fixed non-zero constant).
+pub fn Rng64.new(seed: u64) -> Rng64 {
+    let s: u64 = if seed == 0u64 { 0x9E37_79B9_7F4A_7C15u64 } else { seed }
+    Rng64 { state: s }
+}
+
+/// Advances the generator and returns the next pseudo-random `u64`.
+@overflow(wrap)
+pub fn Rng64.next_u64(mut rng: Rng64) -> u64 {
+    let z: u64 = rng.state + 0x9E37_79B9_7F4A_7C15u64
+    rng.state = z
+    let a: u64 = (z ^ (z >> 30u64)) * 0xBF58_476D_1CE4_E5B9u64
+    let b: u64 = (a ^ (a >> 27u64)) * 0x94D0_49BB_1331_11EBu64
+    b ^ (b >> 31u64)
+}
+
+/// Returns a value in `0..bound` (or `0` when `bound == 0`).
+pub fn Rng64.next_bound(mut rng: Rng64, bound: u32) -> u32 {
+    if bound <= 1u32 {
+        return 0u32
+    }
+    let v: u64 = rng.next_u64()
+    (v % bound.to_u64()).to_u32()
+}
+
+/// One entry in an `ItemPool` (`OrderedPool` or weighted `RandomPool`).
+@derive(Copy, Eq)
+pub struct PoolEntry {
+    /// Canonical `XXH64` item hash.
+    pub item_hash: u64
+    /// Selection weight (number of hotbar+offhand slots containing this item in random mode).
+    pub weight: u32
+    /// Whether this entry is still available in the current draw round (before `reset`).
+    pub active: bool
+}
+
+/// Unified ordered or weighted-random pool matching upstream `IPool<BlockItem>`.
+pub struct ItemPool {
+    /// `true` for weighted `RandomPool`, `false` for `OrderedPool`.
+    pub random: bool
+    /// Stored pool entries.
+    pub entries: Vec<PoolEntry>
+    /// Cursor for `OrderedPool`.
+    pub cursor: u64
+    /// PRNG for `RandomPool`.
+    pub rng: Rng64
+}
+
+/// Creates an empty `OrderedPool`.
+pub fn ItemPool.ordered() -> ItemPool {
+    ItemPool {
+        random: false,
+        entries: Vec.new<PoolEntry>(),
+        cursor: 0u64,
+        rng: Rng64.new(1u64),
+    }
+}
+
+/// Creates an empty weighted `RandomPool` seeded with `seed`.
+pub fn ItemPool.weighted_random(seed: u64) -> ItemPool {
+    ItemPool {
+        random: true,
+        entries: Vec.new<PoolEntry>(),
+        cursor: 0u64,
+        rng: Rng64.new(seed),
+    }
+}
+
+/// Adds `item_hash` with weight `1` (merging weights in random mode, matching upstream `RandomPool.add`).
+pub fn ItemPool.add(mut p: ItemPool, item_hash: u64) {
+    p.add_with_weight(item_hash, 1u32)
+}
+
+/// Adds `item_hash` with `weight` (`0` is ignored).
+pub fn ItemPool.add_with_weight(mut p: ItemPool, item_hash: u64, weight: u32) {
+    if weight == 0u32 || item_hash == 0u64 {
+        return
+    }
+    if p.random {
+        let i: u64 = 0u64
+        while i < p.entries.len() {
+            if p.entries[i].item_hash == item_hash {
+                let cur: u32 = p.entries[i].weight
+                let next: u32 = if cur > 1_000_000u32 - weight { 1_000_000u32 } else { cur + weight }
+                p.entries[i].weight = next
+                p.entries[i].active = true
+                return
+            }
+            i += 1u64
+        }
+    }
+    p.entries.push(PoolEntry {
+        item_hash: item_hash,
+        weight: weight,
+        active: true,
+    })
+}
+
+/// Permanently removes `item_hash` from the pool (used when remaining supply hits `0`).
+pub fn ItemPool.remove(mut p: ItemPool, item_hash: u64) {
+    let i: u64 = 0u64
+    while i < p.entries.len() {
+        if p.entries[i].item_hash == item_hash {
+            p.entries[i].weight = 0u32
+            p.entries[i].active = false
+        }
+        i += 1u64
+    }
+}
+
+/// Resets the current draw round so all remaining (non-removed) entries can be drawn again.
+pub fn ItemPool.reset(mut p: ItemPool) {
+    p.cursor = 0u64
+    let i: u64 = 0u64
+    while i < p.entries.len() {
+        p.entries[i].active = p.entries[i].weight > 0u32
+        i += 1u64
+    }
+}
+
+/// Draws the next `item_hash` without replacement within the current round, or `.None` when exhausted.
+pub fn ItemPool.draw(mut p: ItemPool) -> Option<u64> {
+    if !p.random {
+        while p.cursor < p.entries.len() {
+            let idx: u64 = p.cursor
+            p.cursor += 1u64
+            if p.entries[idx].active && p.entries[idx].weight > 0u32 {
+                p.entries[idx].active = false
+                return .Some(p.entries[idx].item_hash)
+            }
+        }
+        return .None
+    }
+    let total: u32 = 0u32
+    let i: u64 = 0u64
+    while i < p.entries.len() {
+        if p.entries[i].active && p.entries[i].weight > 0u32 {
+            let w: u32 = p.entries[i].weight
+            total = if total > 0x7FFF_FFFFu32 - w { 0x7FFF_FFFFu32 } else { total + w }
+        }
+        i += 1u64
+    }
+    if total == 0u32 {
+        return .None
+    }
+    let pick: u32 = p.rng.next_bound(total)
+    let acc: u32 = 0u32
+    let j: u64 = 0u64
+    while j < p.entries.len() {
+        if p.entries[j].active && p.entries[j].weight > 0u32 {
+            acc += p.entries[j].weight
+            if pick < acc {
+                p.entries[j].active = false
+                return .Some(p.entries[j].item_hash)
+            }
+        }
+        j += 1u64
+    }
+    .None
+}

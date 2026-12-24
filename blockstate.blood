@@ -1,0 +1,393 @@
+namespace constructionwand
+
+// BlockState string helpers (`ns:path[k=v,...]`), `TARGET` property copying
+// (matching upstream `PlaceSnapshot.getPlaceBlockstate` with double-slab
+// anti-dupe), basic `PLAYER` orientation, and lazy `BlockCatalog` built from
+// `marrow.Data.registry_ids`.
+
+/// Parsed canonical `ns:path[k=v,...]` block state.
+pub struct ParsedState {
+    /// Base block ID (`ns:path`).
+    pub base_id: str
+    /// Property keys in order.
+    pub keys: Vec<str>
+    /// Property values aligned with `keys`.
+    pub vals: Vec<str>
+}
+
+/// Cached `XXH64` -> `ns:path` catalog for items that also exist in `minecraft:block`.
+pub struct BlockCatalog {
+    /// Whether `Data.registry_ids` has been successfully loaded.
+    pub loaded: bool
+    /// Maps `xxh64(id, 0)` -> `ns:path` for every non-air ID present in both `minecraft:item` and `minecraft:block`.
+    pub block_items: Map<u64, str>
+    /// Cached `state_id` -> base block `xxh64(ns:path, 0)`.
+    pub state_base_hash: Map<u32, u64>
+    /// Cached `state_id` -> canonical state name `ns:path[k=v,...]`.
+    pub state_names: Map<u32, str>
+}
+
+/// Creates an empty `BlockCatalog`.
+pub fn BlockCatalog.new() -> BlockCatalog {
+    BlockCatalog {
+        loaded: false,
+        block_items: Map.new<u64, str>(),
+        state_base_hash: Map.new<u32, u64>(),
+        state_names: Map.new<u32, str>(),
+    }
+}
+
+/// Clears all cached registry and block-state entries (called on world load/shutdown).
+pub fn BlockCatalog.clear(mut cat: BlockCatalog) {
+    cat.loaded = false
+    cat.block_items = Map.new<u64, str>()
+    cat.state_base_hash = Map.new<u32, u64>()
+    cat.state_names = Map.new<u32, str>()
+}
+
+/// Lazily populates `block_items` from `Data.registry_ids("minecraft:block")` and `"minecraft:item"`.
+pub fn BlockCatalog.ensure_loaded(mut cat: BlockCatalog) needs { marrow.Data } {
+    if cat.loaded {
+        return
+    }
+    let item_reg: u64 = id_hash_str("minecraft:item")
+    let block_reg: u64 = id_hash_str("minecraft:block")
+    let .Some(item_raw) = bs_read_registry(item_reg) else { return }
+    let .Some(block_raw) = bs_read_registry(block_reg) else { return }
+    let item_set: Set<u64> = Set.new<u64>()
+    let air: u64 = air_hash()
+    let item_text: str = std.text.from_utf8(item_raw) catch {
+        _ => return,
+    }
+    let ilines: Vec<str> = item_text.split("\n")
+    let i: u64 = 0u64
+    while i < ilines.len() {
+        let id: str = ilines[i]
+        if !id.is_empty() {
+            let h: u64 = id_hash_str(id)
+            if h != 0u64 && h != air {
+                let _ = item_set.insert(h)
+            }
+        }
+        i += 1u64
+    }
+    let block_text: str = std.text.from_utf8(block_raw) catch {
+        _ => return,
+    }
+    let blines: Vec<str> = block_text.split("\n")
+    let j: u64 = 0u64
+    while j < blines.len() {
+        let id: str = blines[j]
+        if !id.is_empty() {
+            let h: u64 = id_hash_str(id)
+            if h != 0u64 && h != air && item_set.contains(h) {
+                cat.block_items.insert(h, id.clone())
+            }
+        }
+        j += 1u64
+    }
+    cat.loaded = true
+}
+
+/// Returns the `ns:path` block ID for `item_hash` if it is a known `BlockItem`.
+pub fn BlockCatalog.block_id_for_item(cat: BlockCatalog, item_hash: u64) -> Option<str> {
+    if item_hash == 0u64 || item_hash == air_hash() {
+        return .None
+    }
+    cat.block_items.lookup(item_hash)
+}
+
+/// Returns `true` when `item_hash` is a known `BlockItem` in `cat`.
+pub fn BlockCatalog.is_block_item(cat: BlockCatalog, item_hash: u64) -> bool {
+    item_hash != 0u64 && item_hash != air_hash() && cat.block_items.contains(item_hash)
+}
+
+/// Resolves and caches the canonical `ns:path[k=v,...]` name for `state_id`.
+pub fn BlockCatalog.state_name(mut cat: BlockCatalog, state_id: u32) -> Option<str> needs { marrow.WorldRead } {
+    if state_id == 0u32 {
+        return .Some("minecraft:air")
+    }
+    if state_id == marrow.BLOCK_UNLOADED {
+        return .None
+    }
+    if cat.state_names.lookup(state_id) is .Some(v) {
+        return .Some(v)
+    }
+    let buf: [u8; 512] = [0u8; 512]
+    let n: i64 = marrow.WorldRead.block_state_name(state_id, mut buf)
+    if n <= 0i64 {
+        return .None
+    }
+    let name: str = if n.to_u64() <= 512u64 {
+        std.text.from_utf8_slice(buf[0u64..n.to_u64()]) catch { _ => return .None }
+    } else if n.to_u64() <= 8192u64 {
+        let big: Vec<u8> = Vec.filled<u8>(n.to_u64(), 0u8)
+        let n2: i64 = marrow.WorldRead.block_state_name(state_id, mut big.view_of_mut())
+        if n2 <= 0i64 || n2.to_u64() > big.len() {
+            return .None
+        }
+        std.text.from_utf8_slice(big.view_of()[0u64..n2.to_u64()]) catch { _ => return .None }
+    } else {
+        return .None
+    }
+    let base: str = state_base_id(name)
+    let bh: u64 = id_hash_str(base)
+    if cat.state_names.len() < 32_768u64 {
+        cat.state_base_hash.insert(state_id, bh)
+        cat.state_names.insert(state_id, name.clone())
+    }
+    .Some(move name)
+}
+
+/// Resolves and caches the base block `XXH64` ID for `state_id` (`air_hash()` for `0`).
+pub fn BlockCatalog.base_hash(mut cat: BlockCatalog, state_id: u32) -> u64 needs { marrow.WorldRead } {
+    if state_id == 0u32 {
+        return air_hash()
+    }
+    if state_id == marrow.BLOCK_UNLOADED {
+        return 0u64
+    }
+    if cat.state_base_hash.lookup(state_id) is .Some(h) {
+        return h
+    }
+    let .Some(name) = cat.state_name(state_id) else { return 0u64 }
+    id_hash_str(state_base_id(name))
+}
+
+/// Returns `true` when `state_id` is air (`minecraft:air`, `cave_air`, or `void_air`).
+pub fn is_air_hash(h: u64) -> bool {
+    h == 0u64
+        || h == air_hash()
+        || h == id_hash_str("minecraft:cave_air")
+        || h == id_hash_str("minecraft:void_air")
+}
+
+/// Extracts the base `ns:path` portion of a `ns:path[k=v,...]` block-state name.
+pub fn state_base_id(name: str) -> str {
+    let i: u64 = 0u64
+    while i < name.len() {
+        if name.byte(i) == '[' {
+            return name[0u64..i].clone()
+        }
+        i += 1u64
+    }
+    name.clone()
+}
+
+/// Parses `ns:path` or `ns:path[k=v,...]` into a `ParsedState`.
+pub fn parse_block_state(name: str) -> Option<ParsedState> {
+    if name.is_empty() {
+        return .None
+    }
+    let open_idx: u64 = name.len()
+    let i: u64 = 0u64
+    while i < name.len() {
+        if name.byte(i) == '[' {
+            open_idx = i
+            break
+        }
+        i += 1u64
+    }
+    if open_idx == name.len() {
+        return .Some(ParsedState {
+            base_id: name.clone(),
+            keys: Vec.new<str>(),
+            vals: Vec.new<str>(),
+        })
+    }
+    if open_idx == 0u64 || name.byte(name.len() - 1u64) != ']' {
+        return .None
+    }
+    let base: str = name[0u64..open_idx].clone()
+    let inner: str = name[open_idx + 1u64..name.len() - 1u64].clone()
+    let keys: Vec<str> = Vec.new<str>()
+    let vals: Vec<str> = Vec.new<str>()
+    if !inner.is_empty() {
+        let pairs: Vec<str> = inner.split(",")
+        let pi: u64 = 0u64
+        while pi < pairs.len() {
+            let pair: str = pairs[pi]
+            let eq: u64 = pair.find("=") catch { _ => return .None }
+            if eq == 0u64 || eq + 1u64 >= pair.len() {
+                return .None
+            }
+            keys.push(pair[0u64..eq].clone())
+            vals.push(pair[eq + 1u64..pair.len()].clone())
+            pi += 1u64
+        }
+    }
+    .Some(ParsedState { base_id: move base, keys: move keys, vals: move vals })
+}
+
+/// Looks up property `key` in `ps`.
+pub fn ParsedState.get(ps: ParsedState, key: str) -> Option<str> {
+    let i: u64 = 0u64
+    while i < ps.keys.len() {
+        if ps.keys[i] == key {
+            return .Some(ps.vals[i].clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+/// Sets property `key` to `val` only if `key` already exists in `ps`. Returns `true` if updated.
+pub fn ParsedState.set_existing(mut ps: ParsedState, key: str, val: str) -> bool {
+    let i: u64 = 0u64
+    while i < ps.keys.len() {
+        if ps.keys[i] == key {
+            ps.vals[i] = val.clone()
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Formats `ps` back into `ns:path` or `ns:path[k=v,...]`.
+pub fn ParsedState.format(ps: ParsedState) -> str {
+    if ps.keys.is_empty() {
+        return ps.base_id.clone()
+    }
+    let out: str = ps.base_id.clone()
+    out.push("[")
+    let i: u64 = 0u64
+    while i < ps.keys.len() {
+        if i > 0u64 {
+            out.push(",")
+        }
+        out.push(ps.keys[i])
+        out.push("=")
+        out.push(ps.vals[i])
+        i += 1u64
+    }
+    out.push("]")
+    out
+}
+
+/// Returns `true` when `state_name` has `type=double` (a double slab).
+pub fn is_double_slab_name(state_name: str) -> bool {
+    state_name.contains("type=double")
+}
+
+/// Copies upstream `PlaceSnapshot` alignment/rotation properties from `supporting` onto `target`:
+/// `facing` (`HORIZONTAL_FACING`, `FACING`, `FACING_HOPPER`), `rotation` (`ROTATION_16`),
+/// `axis` (`AXIS`), `half` (`HALF`), `shape` (`STAIRS_SHAPE`), and `type` (`SLAB_TYPE` when
+/// `top`/`bottom` only, never `double` to prevent double-slab duplication).
+/// Each copied property is validated via `WorldRead.block_state_id` by the caller.
+pub fn copy_target_properties(mut target: ParsedState, supporting: ParsedState) {
+    let props: [str; 5] = ["facing", "rotation", "axis", "half", "shape"]
+    let i: u64 = 0u64
+    while i < 5u64 {
+        let k: str = props[i]
+        if supporting.get(k) is .Some(v) {
+            if k == "half" {
+                // Only copy stair/trapdoor HALF (top/bottom), never door/plant DOUBLE_BLOCK_HALF (upper/lower).
+                if (v == "top" || v == "bottom") && target.get("half") is .Some(tv) {
+                    if tv == "top" || tv == "bottom" {
+                        let _ = target.set_existing(k, v)
+                    }
+                }
+            } else if k == "shape" {
+                if bs_is_stair_shape(v) && target.get("shape") is .Some(tv) {
+                    if bs_is_stair_shape(tv) {
+                        let _ = target.set_existing(k, v)
+                    }
+                }
+            } else {
+                let _ = target.set_existing(k, v)
+            }
+        }
+        i += 1u64
+    }
+    // SlabType: only copy top/bottom (never double, never chest type left/right/single).
+    if supporting.get("type") is .Some(sv) {
+        if (sv == "top" || sv == "bottom") && target.get("type") is .Some(tv) {
+            if tv == "top" || tv == "bottom" || tv == "double" {
+                let _ = target.set_existing("type", sv)
+            }
+        }
+    }
+}
+
+/// Applies basic player-facing orientation (`axis`, horizontal `facing`, slab `type`, stair `half`)
+/// onto `target` when `GAP-CW-07` (`getStateForPlacement`) is not yet available.
+pub fn apply_player_orientation(
+    mut target: ParsedState,
+    clicked_face: u8,
+    yaw_deg: f32,
+    hit_frac_y: f64,
+) {
+    // Pillar axis matches clicked face axis.
+    let axis: str = if clicked_face == 0u8 || clicked_face == 1u8 {
+        "y"
+    } else if clicked_face == 2u8 || clicked_face == 3u8 {
+        "z"
+    } else {
+        "x"
+    }
+    let _ = target.set_existing("axis", axis)
+
+    // Horizontal facing from player yaw (stairs face look direction; other blocks face player).
+    let look_dir: str = yaw_to_horizontal_dir(yaw_deg)
+    let is_stair: bool = target.get("shape") is .Some(sv) && bs_is_stair_shape(sv)
+    let face_val: str = if is_stair { look_dir } else { opposite_horizontal_dir(look_dir) }
+    let _ = target.set_existing("facing", face_val)
+
+    // Top/bottom half for slabs and stairs.
+    let upper: bool = clicked_face == 0u8 || (clicked_face != 1u8 && hit_frac_y > 0.5f64)
+    let tb: str = if upper { "top" } else { "bottom" }
+    if target.get("type") is .Some(tv) {
+        if tv == "top" || tv == "bottom" {
+            let _ = target.set_existing("type", tb)
+        }
+    }
+    if target.get("half") is .Some(hv) {
+        if hv == "top" || hv == "bottom" {
+            let _ = target.set_existing("half", tb)
+        }
+    }
+}
+
+/// Converts Minecraft player yaw (degrees, 0 = South, 90 = West, 180 = North, -90 = East)
+/// to a horizontal cardinal direction string.
+pub fn yaw_to_horizontal_dir(yaw_deg: f32) -> str {
+    let y: f64 = if std.f32.is_finite(yaw_deg) { yaw_deg.to_f64() } else { 0.0f64 }
+    let wrapped: f64 = y - std.f64.floor(y / 360.0f64) * 360.0f64
+    let idx: i64 = std.f64.floor((wrapped + 45.0f64) / 90.0f64).to_i64() % 4i64
+    if idx == 0i64 {
+        "south"
+    } else if idx == 1i64 {
+        "west"
+    } else if idx == 2i64 {
+        "north"
+    } else {
+        "east"
+    }
+}
+
+/// Returns the opposite horizontal cardinal direction string.
+pub fn opposite_horizontal_dir(dir: str) -> str {
+    if dir == "north" { "south" }
+    else if dir == "south" { "north" }
+    else if dir == "east" { "west" }
+    else { "east" }
+}
+
+priv fn bs_is_stair_shape(v: str) -> bool {
+    v == "straight" || v == "inner_left" || v == "inner_right" || v == "outer_left" || v == "outer_right"
+}
+
+priv fn bs_read_registry(reg_hash: u64) -> Option<Vec<u8>> needs { marrow.Data } {
+    let empty: [u8; 0] = []
+    let need: i64 = marrow.Data.registry_ids(reg_hash, mut empty)
+    if need <= 0i64 || need > 16_777_216i64 {
+        return .None
+    }
+    let buf: Vec<u8> = Vec.filled<u8>(need.to_u64(), 0u8)
+    let got: i64 = marrow.Data.registry_ids(reg_hash, mut buf.view_of_mut())
+    if got != need {
+        return .None
+    }
+    .Some(move buf)
+}

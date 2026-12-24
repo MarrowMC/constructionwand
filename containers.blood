@@ -1,0 +1,359 @@
+namespace constructionwand
+
+// Pure-Blood `HandlerShulkerbox` (`minecraft:container`) and `HandlerBundle`
+// (`minecraft:bundle_contents`) operating on canonical `MCP1` component patches
+// encoded by `Mc264StackSerializer` (rootless `NbtIo.writeAnyTag` `TAG_LIST`).
+//
+// Only matches plain unpatched stacks (no `components` compound, matching
+// upstream `WandUtil.stackEquals(stack, new ItemStack(item))`) and preserves
+// every non-matching slot and sibling component verbatim.
+
+/// Vanilla `26.4.1` bundle-contents data component key.
+pub const KEY_BUNDLE_CONTENTS: str = "minecraft:bundle_contents"
+
+/// Maximum NBT nesting depth allowed when reading container item components.
+priv const CNT_MAX_NBT_DEPTH: u32 = 32u32
+
+/// Maximum NBT nodes allowed when reading container item components.
+priv const CNT_MAX_NBT_NODES: u32 = 16_384u32
+
+/// Returns `true` when `item_id` is a vanilla shulker box (undyed or any of the 16 dyed variants).
+pub fn is_shulker_box_id(item_id: str) -> bool {
+    item_id == "minecraft:shulker_box"
+        || (item_id.starts_with("minecraft:") && item_id.ends_with("_shulker_box"))
+}
+
+/// Returns `true` when `item_id` is a vanilla bundle (undyed or any dyed `26.4.1` variant).
+pub fn is_bundle_id(item_id: str) -> bool {
+    item_id == "minecraft:bundle"
+        || (item_id.starts_with("minecraft:") && item_id.ends_with("_bundle"))
+}
+
+/// Returns `true` when `item_hash` is a vanilla shulker box.
+pub fn is_shulker_box_hash(item_hash: u64) -> bool {
+    item_hash == id_hash_str("minecraft:shulker_box")
+        || item_hash == id_hash_str("minecraft:white_shulker_box")
+        || item_hash == id_hash_str("minecraft:orange_shulker_box")
+        || item_hash == id_hash_str("minecraft:magenta_shulker_box")
+        || item_hash == id_hash_str("minecraft:light_blue_shulker_box")
+        || item_hash == id_hash_str("minecraft:yellow_shulker_box")
+        || item_hash == id_hash_str("minecraft:lime_shulker_box")
+        || item_hash == id_hash_str("minecraft:pink_shulker_box")
+        || item_hash == id_hash_str("minecraft:gray_shulker_box")
+        || item_hash == id_hash_str("minecraft:light_gray_shulker_box")
+        || item_hash == id_hash_str("minecraft:cyan_shulker_box")
+        || item_hash == id_hash_str("minecraft:purple_shulker_box")
+        || item_hash == id_hash_str("minecraft:blue_shulker_box")
+        || item_hash == id_hash_str("minecraft:brown_shulker_box")
+        || item_hash == id_hash_str("minecraft:green_shulker_box")
+        || item_hash == id_hash_str("minecraft:red_shulker_box")
+        || item_hash == id_hash_str("minecraft:black_shulker_box")
+}
+
+/// Returns `true` when `item_hash` is a vanilla bundle (undyed or any of the 16 dyed variants).
+pub fn is_bundle_hash(item_hash: u64) -> bool {
+    item_hash == id_hash_str("minecraft:bundle")
+        || item_hash == id_hash_str("minecraft:white_bundle")
+        || item_hash == id_hash_str("minecraft:orange_bundle")
+        || item_hash == id_hash_str("minecraft:magenta_bundle")
+        || item_hash == id_hash_str("minecraft:light_blue_bundle")
+        || item_hash == id_hash_str("minecraft:yellow_bundle")
+        || item_hash == id_hash_str("minecraft:lime_bundle")
+        || item_hash == id_hash_str("minecraft:pink_bundle")
+        || item_hash == id_hash_str("minecraft:gray_bundle")
+        || item_hash == id_hash_str("minecraft:light_gray_bundle")
+        || item_hash == id_hash_str("minecraft:cyan_bundle")
+        || item_hash == id_hash_str("minecraft:purple_bundle")
+        || item_hash == id_hash_str("minecraft:blue_bundle")
+        || item_hash == id_hash_str("minecraft:brown_bundle")
+        || item_hash == id_hash_str("minecraft:green_bundle")
+        || item_hash == id_hash_str("minecraft:red_bundle")
+        || item_hash == id_hash_str("minecraft:black_bundle")
+}
+
+/// Result of extracting up to `requested` items from a container's canonical `MCP1` patch.
+pub struct ContainerExtractResult {
+    /// Number of items still needed (`0` when fully satisfied).
+    pub remaining: u32
+    /// Updated canonical `MCP1` patch bytes when at least one item was removed.
+    pub updated_mcp1: Option<Vec<u8>>
+}
+
+/// Counts plain (unpatched) items matching `want_id` inside a shulker box or bundle `MCP1` patch.
+pub fn container_count_in_mcp1(
+    container_item_hash: u64,
+    container_count: i64,
+    mcp1_raw: [u8],
+    want_id: str,
+) -> u32 {
+    if container_count != 1i64 || want_id.is_empty() || mcp1_raw.len() == 0u64 {
+        return 0u32
+    }
+    let is_shulker: bool = is_shulker_box_hash(container_item_hash)
+    let is_bundle: bool = !is_shulker && is_bundle_hash(container_item_hash)
+    if !is_shulker && !is_bundle {
+        return 0u32
+    }
+    let key: str = if is_shulker { component.KEY_CONTAINER } else { KEY_BUNDLE_CONTENTS }
+    let .Some(patch) = component.decode_patch(mcp1_raw) else { return 0u32 }
+    let .Some(list_raw) = patch.get_payload(key) else { return 0u32 }
+    let .Some((doc, list_node)) = cnt_decode_any_list(list_raw) else { return 0u32 }
+    let n: u32 = doc.list_len(list_node)
+    let total: u32 = 0u32
+    let i: u32 = 0u32
+    while i < n {
+        if doc.list_at(list_node, i) is .Some(entry) {
+            let item_node: Option<u32> = if is_shulker {
+                doc.get_field(entry, "item")
+            } else {
+                .Some(entry)
+            }
+            if item_node is .Some(inod) {
+                let c: u32 = cnt_plain_stack_count(doc, inod, want_id)
+                total = if total > 0x7FFF_FFFFu32 - c { 0x7FFF_FFFFu32 } else { total + c }
+            }
+        }
+        i += 1u32
+    }
+    total
+}
+
+/// Extracts up to `need` plain (unpatched) items matching `want_id` from a shulker box or bundle
+/// canonical `MCP1` patch. Fails closed (returns `remaining = need, updated_mcp1 = .None`) on
+/// malformed NBT or non-container stacks.
+pub fn container_extract_from_mcp1(
+    container_item_hash: u64,
+    container_count: i64,
+    mcp1_raw: [u8],
+    want_id: str,
+    need: u32,
+) -> ContainerExtractResult {
+    let unchanged: ContainerExtractResult = ContainerExtractResult {
+        remaining: need,
+        updated_mcp1: .None,
+    }
+    if need == 0u32 || container_count != 1i64 || want_id.is_empty() || mcp1_raw.len() == 0u64 {
+        return unchanged
+    }
+    let is_shulker: bool = is_shulker_box_hash(container_item_hash)
+    let is_bundle: bool = !is_shulker && is_bundle_hash(container_item_hash)
+    if !is_shulker && !is_bundle {
+        return unchanged
+    }
+    let key: str = if is_shulker { component.KEY_CONTAINER } else { KEY_BUNDLE_CONTENTS }
+    let .Some(patch) = component.decode_patch(mcp1_raw) else { return unchanged }
+    let .Some(list_raw) = patch.get_payload(key) else { return unchanged }
+    let .Some((doc, list_node)) = cnt_decode_any_list(list_raw) else { return unchanged }
+    let n: u32 = doc.list_len(list_node)
+    if n == 0u32 {
+        return unchanged
+    }
+
+    let out_doc: nbt.NbtDoc = nbt.NbtDoc.new()
+    let out_root: u32 = out_doc.root
+    let out_list: u32 = out_doc.new_list(nbt.TAG_COMPOUND)
+    let rem: u32 = need
+    let changed: bool = false
+    let kept: u32 = 0u32
+    let i: u32 = 0u32
+    while i < n {
+        let .Some(entry) = doc.list_at(list_node, i) else { return unchanged }
+        if doc.tag_of(entry) != nbt.TAG_COMPOUND {
+            return unchanged
+        }
+        let item_node: Option<u32> = if is_shulker {
+            doc.get_field(entry, "item")
+        } else {
+            .Some(entry)
+        }
+        let take: u32 = 0u32
+        let cur_cnt: u32 = 0u32
+        if rem > 0u32 && item_node is .Some(inod) {
+            cur_cnt = cnt_plain_stack_count(doc, inod, want_id)
+            if cur_cnt > 0u32 {
+                take = if cur_cnt < rem { cur_cnt } else { rem }
+            }
+        }
+        if take > 0u32 {
+            rem -= take
+            changed = true
+            let left: u32 = cur_cnt - take
+            if left > 0u32 {
+                let new_item: u32 = out_doc.new_compound()
+                // Keys inserted in sorted order ("count", "id").
+                let _ = out_doc.put_int(new_item, "count", left.to_i32())
+                let _ = out_doc.put_string(new_item, "id", want_id)
+                if is_shulker {
+                    let .Some(slot_node) = doc.get_field(entry, "slot") else { return unchanged }
+                    let .Some(slot_val) = doc.as_i64(slot_node) else { return unchanged }
+                    if slot_val < 0i64 || slot_val > 255i64 {
+                        return unchanged
+                    }
+                    let new_entry: u32 = out_doc.new_compound()
+                    let _ = out_doc.put_child(new_entry, "item", new_item)
+                    let _ = out_doc.put_int(new_entry, "slot", slot_val.to_i32())
+                    let _ = out_doc.list_push(out_list, new_entry)
+                } else {
+                    let _ = out_doc.list_push(out_list, new_item)
+                }
+                kept += 1u32
+            }
+        } else {
+            let .Some(copied) = cnt_clone_node(doc, entry, mut out_doc) else { return unchanged }
+            let _ = out_doc.list_push(out_list, copied)
+            kept += 1u32
+        }
+        i += 1u32
+    }
+    if !changed {
+        return unchanged
+    }
+    let next_list_raw: Vec<u8> = if kept == 0u32 {
+        // Canonical empty TAG_List: [TAG_LIST, TAG_END, 0, 0, 0, 0]
+        let eb: Vec<u8> = Vec.with_capacity<u8>(6u64)
+        eb.push(nbt.TAG_LIST)
+        eb.push(nbt.TAG_END)
+        eb.push(0u8)
+        eb.push(0u8)
+        eb.push(0u8)
+        eb.push(0u8)
+        eb
+    } else {
+        let _ = out_doc.put_child(out_root, "v", out_list)
+        let .Some(stripped) = cnt_encode_any_list(out_doc) else { return unchanged }
+        stripped
+    }
+    let next_patch: component.ComponentPatch = patch.clone_patch()
+    if kept == 0u32 {
+        let _ = next_patch.clear_key(key)
+    } else {
+        next_patch.set_key(key, next_list_raw.view_of())
+    }
+    let .Some(enc) = component.encode_patch_checked(next_patch) else { return unchanged }
+    ContainerExtractResult {
+        remaining: rem,
+        updated_mcp1: .Some(move enc),
+    }
+}
+
+priv fn cnt_plain_stack_count(doc: nbt.NbtDoc, item_node: u32, want_id: str) -> u32 {
+    if doc.tag_of(item_node) != nbt.TAG_COMPOUND {
+        return 0u32
+    }
+    // Reject any stack carrying non-empty `components` (renamed, enchanted, filled, etc.).
+    if doc.get_field(item_node, "components") is .Some(comp_node) {
+        if doc.tag_of(comp_node) != nbt.TAG_COMPOUND || doc.compound_len(comp_node) > 0u32 {
+            return 0u32
+        }
+    }
+    let .Some(id_node) = doc.get_field(item_node, "id") else { return 0u32 }
+    let .Some(id_str) = doc.as_str(id_node) else { return 0u32 }
+    if id_str != want_id {
+        return 0u32
+    }
+    match doc.get_field(item_node, "count") {
+        .None => 1u32,
+        .Some(cn) => {
+            let .Some(v) = doc.as_i64(cn) else { return 0u32 }
+            if v <= 0i64 || v > 99i64 { 0u32 } else { v.to_u32() }
+        },
+    }
+}
+
+priv fn cnt_decode_any_list(raw: [u8]) -> Option<(nbt.NbtDoc, u32)> {
+    if raw.len() < 6u64 || raw[0u64] != nbt.TAG_LIST {
+        return .None
+    }
+    let wrapped: std.bytes.Bytes = std.bytes.Bytes.with_capacity(raw.len() + 8u64)
+    wrapped.push_byte(nbt.TAG_COMPOUND)
+    wrapped.push_u16_be(0u16)
+    wrapped.push_byte(nbt.TAG_LIST)
+    wrapped.push_u16_be(1u16)
+    wrapped.push_byte('v')
+    wrapped.push_bytes(raw[1u64..])
+    wrapped.push_byte(nbt.TAG_END)
+    let doc: nbt.NbtDoc = nbt.decode_nbt(wrapped.view_of(), CNT_MAX_NBT_DEPTH, CNT_MAX_NBT_NODES) catch {
+        _ => return .None,
+    }
+    let .Some(list_node) = doc.get_field(doc.root, "v") else { return .None }
+    if doc.tag_of(list_node) != nbt.TAG_LIST {
+        return .None
+    }
+    .Some((move doc, list_node))
+}
+
+priv fn cnt_encode_any_list(doc: nbt.NbtDoc) -> Option<Vec<u8>> {
+    let enc: Vec<u8> = nbt.encode_nbt(doc)
+    // Expect: [0x0A, 0x00, 0x00, 0x09, 0x00, 0x01, 'v', <list payload...>, 0x00]
+    if enc.len() < 13u64 || enc[0u64] != nbt.TAG_COMPOUND || enc[3u64] != nbt.TAG_LIST || enc[enc.len() - 1u64] != nbt.TAG_END {
+        return .None
+    }
+    let out: std.bytes.Bytes = std.bytes.Bytes.with_capacity(enc.len() - 7u64)
+    out.push_byte(nbt.TAG_LIST)
+    out.push_bytes(enc.view_of()[7u64..enc.len() - 1u64])
+    .Some(std.bytes.Bytes.into_vec(move out))
+}
+
+priv fn cnt_clone_node(src: nbt.NbtDoc, node: u32, mut dst: nbt.NbtDoc) -> Option<u32> {
+    let t: u8 = src.tag_of(node)
+    if t == nbt.TAG_BYTE {
+        let .Some(v) = src.as_i64(node) else { return .None }
+        .Some(dst.new_byte(v.to_i8()))
+    } else if t == nbt.TAG_SHORT {
+        let .Some(v) = src.as_i64(node) else { return .None }
+        .Some(dst.new_short(v.to_i16()))
+    } else if t == nbt.TAG_INT {
+        let .Some(v) = src.as_i64(node) else { return .None }
+        .Some(dst.new_int(v.to_i32()))
+    } else if t == nbt.TAG_LONG {
+        let .Some(v) = src.as_i64(node) else { return .None }
+        .Some(dst.new_long(v))
+    } else if t == nbt.TAG_FLOAT {
+        let .Some(v) = src.as_f32(node) else { return .None }
+        .Some(dst.new_float(v))
+    } else if t == nbt.TAG_DOUBLE {
+        let .Some(v) = src.as_f64(node) else { return .None }
+        .Some(dst.new_double(v))
+    } else if t == nbt.TAG_STRING {
+        let .Some(s) = src.as_str(node) else { return .None }
+        .Some(dst.new_string(s))
+    } else if t == nbt.TAG_BYTE_ARRAY {
+        let .Some(bs) = src.as_bytes(node) else { return .None }
+        .Some(dst.new_byte_array(bs))
+    } else if t == nbt.TAG_INT_ARRAY {
+        let .Some(is) = src.as_ints(node) else { return .None }
+        .Some(dst.new_int_array(is))
+    } else if t == nbt.TAG_LONG_ARRAY {
+        let .Some(ls) = src.as_longs(node) else { return .None }
+        .Some(dst.new_long_array(ls))
+    } else if t == nbt.TAG_LIST {
+        let et: u8 = src.list_elem_tag(node)
+        let nl: u32 = dst.new_list(et)
+        let len: u32 = src.list_len(node)
+        let i: u32 = 0u32
+        while i < len {
+            let .Some(ch) = src.list_at(node, i) else { return .None }
+            let .Some(cc) = cnt_clone_node(src, ch, mut dst) else { return .None }
+            if !dst.list_push(nl, cc) {
+                return .None
+            }
+            i += 1u32
+        }
+        .Some(nl)
+    } else if t == nbt.TAG_COMPOUND {
+        let nc: u32 = dst.new_compound()
+        let len: u32 = src.compound_len(node)
+        let i: u32 = 0u32
+        while i < len {
+            let .Some((k, ch)) = src.compound_entry_at(node, i) else { return .None }
+            let .Some(cc) = cnt_clone_node(src, ch, mut dst) else { return .None }
+            if !dst.put_child(nc, k, cc) {
+                return .None
+            }
+            i += 1u32
+        }
+        .Some(nc)
+    } else {
+        .None
+    }
+}

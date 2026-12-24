@@ -1,0 +1,458 @@
+namespace constructionwand
+
+// Server and client configuration matching upstream `ConfigServer.java` and
+// `ConfigClient.java`, plus `ReplacementRegistry` and tile-entity filtering.
+
+/// Default `misc.SimilarBlocks` group from upstream `ConfigServer.java`.
+pub const DEFAULT_SIMILAR_BLOCKS: str = "minecraft:dirt;minecraft:grass_block;minecraft:coarse_dirt;minecraft:podzol;minecraft:mycelium;minecraft:farmland;minecraft:dirt_path;minecraft:rooted_dirt"
+
+/// Default `tileentity.TEList` entry from upstream `ConfigServer.java`.
+pub const DEFAULT_TE_LIST: str = "chiselsandbits"
+
+/// Maximum `UndoHistory` entries retained per player to bound server memory.
+pub const MAX_UNDO_HISTORY_CAP: u32 = 64u32
+
+/// Maximum single-job block count cap to bound server BFS/packet memory.
+pub const MAX_JOB_BLOCKS_CAP: u32 = 4096u32
+
+/// Maximum `OptKey` GLFW code accepted by upstream `ConfigClient` (`0..=350`).
+pub const MAX_OPT_KEY: u32 = 350u32
+
+/// Maximum `i32` value used for upstream `defineInRange(..., Integer.MAX_VALUE)`.
+pub const CFG_I32_MAX: u32 = 2_147_483_647u32
+
+/// Per-wand configurable properties matching `ConfigServer.WandProperties`.
+@derive(Copy, Eq)
+pub struct WandProps {
+    /// Max durability (`-1` for unbreakable Infinity Wand, `>= 1` otherwise).
+    pub durability: i32
+    /// Maximum blocks placed by Construction Core (`>= 1`).
+    pub limit: u32
+    /// Maximum behind-block distance for Angel Core (`0` disables).
+    pub angel: u32
+    /// Maximum blocks removed by Destruction Core (`0` disables).
+    pub destruction: u32
+    /// Whether cores may be installed into this wand in a crafting grid.
+    pub upgradeable: bool
+}
+
+/// One equivalence group of `XXH64` block/item IDs for `MATCH.SIMILAR`.
+pub struct SimilarGroup {
+    /// Canonical `XXH64` IDs in this group (deduplicated, non-air).
+    pub hashes: Vec<u64>
+    /// Matching `ns:path` strings in the same order as `hashes`.
+    pub names: Vec<str>
+}
+
+/// Equivalence-set registry matching upstream `ReplacementRegistry.java`.
+pub struct ReplacementRegistry {
+    /// Configured similar-block groups.
+    pub groups: Vec<SimilarGroup>
+}
+
+/// Server-side configuration matching upstream `ConfigServer.java`.
+pub struct ServerConfig {
+    /// Stone Wand properties.
+    pub stone: WandProps
+    /// Iron Wand properties.
+    pub iron: WandProps
+    /// Diamond Wand properties.
+    pub diamond: WandProps
+    /// Infinity Wand properties.
+    pub infinity: WandProps
+    /// Block limit for Infinity Wand in Creative mode (default `2048`).
+    pub limit_creative: u32
+    /// Maximum horizontal Chebyshev placement range (`0` = unlimited, default `100`).
+    pub max_range: u32
+    /// Number of undoable operations kept per player (default `3`).
+    pub undo_history: u32
+    /// Allow Angel Core mid-air placement while falling more than 10 blocks (default `false`).
+    pub angel_falling: bool
+    /// Parsed `SimilarBlocks` equivalence registry.
+    pub replacements: ReplacementRegistry
+    /// Block IDs (`ns:path`) or mod IDs (`ns`) in the tile-entity filter list.
+    pub te_list: Vec<str>
+    /// When `true`, `te_list` is a whitelist; otherwise a blacklist (default `false`).
+    pub te_whitelist: bool
+}
+
+/// Client-side configuration matching upstream `ConfigClient.java`.
+@derive(Copy, Eq)
+pub struct ClientConfig {
+    /// GLFW key code for `OPTKEY` (default `341`, Left Control, range `0..=350`).
+    pub opt_key: u32
+    /// Require `SNEAK+OPTKEY` instead of `SNEAK` for lock scroll and core switch (default `false`).
+    pub shift_opt_mode: bool
+    /// Require `SNEAK+OPTKEY` instead of `SNEAK` for opening the wand GUI (default `true`).
+    pub shift_opt_gui: bool
+}
+
+/// Returns the default `ClientConfig`.
+pub fn ClientConfig.default() -> ClientConfig {
+    ClientConfig {
+        opt_key: DEFAULT_OPT_KEY,
+        shift_opt_mode: false,
+        shift_opt_gui: true,
+    }
+}
+
+/// Parses a comma- or newline-separated list of semicolon-separated block ID groups.
+pub fn ReplacementRegistry.from_spec(spec: str) -> ReplacementRegistry {
+    let groups: Vec<SimilarGroup> = Vec.new<SimilarGroup>()
+    let air: u64 = air_hash()
+    let raw_groups: Vec<str> = spec.split(",")
+    let gi: u64 = 0u64
+    while gi < raw_groups.len() {
+        let lines: Vec<str> = raw_groups[gi].split("\n")
+        let li: u64 = 0u64
+        while li < lines.len() {
+            let line: str = lines[li].trim()
+            if !line.is_empty() {
+                let parts: Vec<str> = line.split(";")
+                let hashes: Vec<u64> = Vec.new<u64>()
+                let names: Vec<str> = Vec.new<str>()
+                let pi: u64 = 0u64
+                while pi < parts.len() {
+                    let id: str = parts[pi].trim()
+                    if cfg_is_valid_res_id(id) {
+                        let full: str = cfg_normalize_id(id)
+                        let h: u64 = id_hash_str(full)
+                        if h != 0u64 && h != air && !cfg_vec_has_u64(hashes.view_of(), h) {
+                            hashes.push(h)
+                            names.push(move full)
+                        }
+                    }
+                    pi += 1u64
+                }
+                if !hashes.is_empty() {
+                    groups.push(SimilarGroup { hashes: move hashes, names: move names })
+                }
+            }
+            li += 1u64
+        }
+        gi += 1u64
+    }
+    ReplacementRegistry { groups: move groups }
+}
+
+/// Returns `true` when `b1` and `b2` are equal or share a `SimilarBlocks` group (never matching air).
+pub fn ReplacementRegistry.match_blocks(reg: ReplacementRegistry, b1: u64, b2: u64) -> bool {
+    if b1 == b2 {
+        return true
+    }
+    let air: u64 = air_hash()
+    if b1 == 0u64 || b2 == 0u64 || b1 == air || b2 == air {
+        return false
+    }
+    let i: u64 = 0u64
+    while i < reg.groups.len() {
+        let hs: [u64] = reg.groups[i].hashes.view_of()
+        if cfg_vec_has_u64(hs, b1) && cfg_vec_has_u64(hs, b2) {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Appends all distinct replacement `XXH64` IDs sharing a group with `item_hash`, excluding `item_hash`.
+pub fn ReplacementRegistry.collect_matching(reg: ReplacementRegistry, item_hash: u64, mut out: Vec<u64>) {
+    out.clear()
+    if item_hash == 0u64 || item_hash == air_hash() {
+        return
+    }
+    let i: u64 = 0u64
+    while i < reg.groups.len() {
+        let hs: [u64] = reg.groups[i].hashes.view_of()
+        if cfg_vec_has_u64(hs, item_hash) {
+            let j: u64 = 0u64
+            while j < hs.len() {
+                let cand: u64 = hs[j]
+                if cand != item_hash && !cfg_vec_has_u64(out.view_of(), cand) {
+                    out.push(cand)
+                }
+                j += 1u64
+            }
+        }
+        i += 1u64
+    }
+}
+
+/// Returns the default `ServerConfig` matching upstream `ConfigServer.java`.
+pub fn ServerConfig.default() -> ServerConfig {
+    ServerConfig {
+        stone: WandProps {
+            durability: DURABILITY_STONE.to_i32(),
+            limit: 9u32,
+            angel: 0u32,
+            destruction: 0u32,
+            upgradeable: false,
+        },
+        iron: WandProps {
+            durability: DURABILITY_IRON.to_i32(),
+            limit: 27u32,
+            angel: 2u32,
+            destruction: 9u32,
+            upgradeable: true,
+        },
+        diamond: WandProps {
+            durability: DURABILITY_DIAMOND.to_i32(),
+            limit: 128u32,
+            angel: 8u32,
+            destruction: 25u32,
+            upgradeable: true,
+        },
+        infinity: WandProps {
+            durability: -1i32,
+            limit: 1024u32,
+            angel: 16u32,
+            destruction: 81u32,
+            upgradeable: true,
+        },
+        limit_creative: 2048u32,
+        max_range: 100u32,
+        undo_history: 3u32,
+        angel_falling: false,
+        replacements: ReplacementRegistry.from_spec(DEFAULT_SIMILAR_BLOCKS),
+        te_list: parse_te_list(DEFAULT_TE_LIST),
+        te_whitelist: false,
+    }
+}
+
+/// Returns the configured `WandProps` for `tier`.
+pub fn ServerConfig.props_for(cfg: ServerConfig, tier: WandTier) -> WandProps {
+    match tier {
+        .Stone => cfg.stone,
+        .Iron => cfg.iron,
+        .Diamond => cfg.diamond,
+        .Infinity => cfg.infinity,
+    }
+}
+
+/// Returns the configured action block/distance limit for `(tier, core)`.
+pub fn ServerConfig.action_limit(cfg: ServerConfig, tier: WandTier, core: CoreKind) -> u32 {
+    let p: WandProps = cfg.props_for(tier)
+    match core {
+        .Default => p.limit,
+        .Angel => p.angel,
+        .Destruction => p.destruction,
+    }
+}
+
+/// Returns `true` when a block with `has_block_entity` and `full_id` (`ns:path`)
+/// may be placed according to `TEList` and `TEWhitelist`.
+pub fn is_te_allowed(cfg: ServerConfig, has_block_entity: bool, full_id: str) -> bool {
+    if !has_block_entity {
+        return true
+    }
+    if full_id.is_empty() {
+        return false
+    }
+    let ns: str = cfg_namespace_of(full_id)
+    let in_list: bool = false
+    let i: u64 = 0u64
+    while i < cfg.te_list.len() {
+        let entry: str = cfg.te_list[i]
+        if entry == full_id || (!ns.is_empty() && entry == ns) {
+            in_list = true
+            break
+        }
+        i += 1u64
+    }
+    cfg.te_whitelist == in_list
+}
+
+/// Parses a comma- or semicolon-separated `TEList` config value.
+pub fn parse_te_list(spec: str) -> Vec<str> {
+    let out: Vec<str> = Vec.new<str>()
+    let parts: Vec<str> = spec.split(",")
+    let i: u64 = 0u64
+    while i < parts.len() {
+        let sub: Vec<str> = parts[i].split(";")
+        let j: u64 = 0u64
+        while j < sub.len() {
+            let item: str = sub[j].trim()
+            if !item.is_empty() && item.len() <= 256u64 {
+                out.push(move item)
+            }
+            j += 1u64
+        }
+        i += 1u64
+    }
+    out
+}
+
+/// Parses an unsigned integer config string clamped to `[lo, hi]`, returning `fallback` on error.
+pub fn parse_cfg_u32(raw: str, fallback: u32, lo: u32, hi: u32) -> u32 {
+    let s: str = raw.trim()
+    if s.is_empty() {
+        return fallback
+    }
+    let val: u64 = std.num.parse_u64(s) catch {
+        std.Malformed { .. } => return fallback,
+        std.Overflow { .. } => return hi,
+    }
+    if val < lo.to_u64() {
+        lo
+    } else if val > hi.to_u64() {
+        hi
+    } else {
+        val.to_u32()
+    }
+}
+
+/// Parses a boolean config string (`true`/`1`/`yes` vs `false`/`0`/`no`), returning `fallback` on error.
+pub fn parse_cfg_bool(raw: str, fallback: bool) -> bool {
+    let s: str = raw.trim()
+    if s == "true" || s == "1" || s == "yes" || s == "TRUE" {
+        true
+    } else if s == "false" || s == "0" || s == "no" || s == "FALSE" {
+        false
+    } else {
+        fallback
+    }
+}
+
+/// Loads `ClientConfig` from `marrow.Save` config keys.
+pub fn load_client_config() -> ClientConfig needs { marrow.Save } {
+    let def: ClientConfig = ClientConfig.default()
+    ClientConfig {
+        opt_key: parse_cfg_u32(marrow.Save.cfg_get("constructionwand.keys.OptKey", "341"), def.opt_key, 0u32, MAX_OPT_KEY),
+        shift_opt_mode: parse_cfg_bool(marrow.Save.cfg_get("constructionwand.keys.ShiftOpt", "false"), def.shift_opt_mode),
+        shift_opt_gui: parse_cfg_bool(marrow.Save.cfg_get("constructionwand.keys.ShiftOptGUI", "true"), def.shift_opt_gui),
+    }
+}
+
+priv fn cfg_load_wand_props(prefix: str, def: WandProps) -> WandProps needs { marrow.Save } {
+    let dur: i32 = if def.durability > 0i32 {
+        let k: str = "constructionwand.${prefix}.durability"
+        let v: u32 = parse_cfg_u32(marrow.Save.cfg_get(k, ""), def.durability.to_u32(), 1u32, CFG_I32_MAX)
+        v.to_i32()
+    } else {
+        -1i32
+    }
+    let lim: u32 = parse_cfg_u32(
+        marrow.Save.cfg_get("constructionwand.${prefix}.limit", ""),
+        def.limit,
+        1u32,
+        CFG_I32_MAX,
+    )
+    let ang: u32 = parse_cfg_u32(
+        marrow.Save.cfg_get("constructionwand.${prefix}.angel", ""),
+        def.angel,
+        0u32,
+        CFG_I32_MAX,
+    )
+    let dst: u32 = parse_cfg_u32(
+        marrow.Save.cfg_get("constructionwand.${prefix}.destruction", ""),
+        def.destruction,
+        0u32,
+        CFG_I32_MAX,
+    )
+    let upg: bool = parse_cfg_bool(
+        marrow.Save.cfg_get("constructionwand.${prefix}.upgradeable", ""),
+        def.upgradeable,
+    )
+    WandProps {
+        durability: dur,
+        limit: lim,
+        angel: ang,
+        destruction: dst,
+        upgradeable: upg,
+    }
+}
+
+/// Loads `ServerConfig` from `marrow.Save` config keys.
+pub fn load_server_config() -> ServerConfig needs { marrow.Save } {
+    let def: ServerConfig = ServerConfig.default()
+    let sim_raw: str = marrow.Save.cfg_get("constructionwand.misc.SimilarBlocks", DEFAULT_SIMILAR_BLOCKS)
+    let te_raw: str = marrow.Save.cfg_get("constructionwand.tileentity.TEList", DEFAULT_TE_LIST)
+    ServerConfig {
+        stone: cfg_load_wand_props("stone_wand", def.stone),
+        iron: cfg_load_wand_props("iron_wand", def.iron),
+        diamond: cfg_load_wand_props("diamond_wand", def.diamond),
+        infinity: cfg_load_wand_props("infinity_wand", def.infinity),
+        limit_creative: parse_cfg_u32(
+            marrow.Save.cfg_get("constructionwand.misc.InfinityWandCreative", "2048"),
+            def.limit_creative,
+            1u32,
+            CFG_I32_MAX,
+        ),
+        max_range: parse_cfg_u32(
+            marrow.Save.cfg_get("constructionwand.misc.MaxRange", "100"),
+            def.max_range,
+            0u32,
+            CFG_I32_MAX,
+        ),
+        undo_history: parse_cfg_u32(
+            marrow.Save.cfg_get("constructionwand.misc.UndoHistory", "3"),
+            def.undo_history,
+            0u32,
+            CFG_I32_MAX,
+        ),
+        angel_falling: parse_cfg_bool(
+            marrow.Save.cfg_get("constructionwand.misc.AngelFalling", "false"),
+            def.angel_falling,
+        ),
+        replacements: ReplacementRegistry.from_spec(sim_raw),
+        te_list: parse_te_list(te_raw),
+        te_whitelist: parse_cfg_bool(
+            marrow.Save.cfg_get("constructionwand.tileentity.TEWhitelist", "false"),
+            def.te_whitelist,
+        ),
+    }
+}
+
+priv fn cfg_vec_has_u64(xs: [u64], v: u64) -> bool {
+    let i: u64 = 0u64
+    while i < xs.len() {
+        if xs[i] == v {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+priv fn cfg_is_valid_res_id(s: str) -> bool {
+    if s.is_empty() || s.len() > 256u64 {
+        return false
+    }
+    let colons: u32 = 0u32
+    let i: u64 = 0u64
+    while i < s.len() {
+        let c: u8 = s.byte(i)
+        if c == ':' {
+            if i == 0u64 || i + 1u64 == s.len() {
+                return false
+            }
+            colons += 1u32
+            if colons > 1u32 {
+                return false
+            }
+        } else if !((c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') || c == '_' || c == '-' || c == '.' || c == '/') {
+            return false
+        }
+        i += 1u64
+    }
+    true
+}
+
+priv fn cfg_normalize_id(s: str) -> str {
+    if s.contains(":") {
+        s.clone()
+    } else {
+        "minecraft:${s}"
+    }
+}
+
+priv fn cfg_namespace_of(full_id: str) -> str {
+    let i: u64 = 0u64
+    while i < full_id.len() {
+        if full_id.byte(i) == ':' {
+            return full_id[0u64..i].clone()
+        }
+        i += 1u64
+    }
+    ""
+}

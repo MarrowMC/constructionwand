@@ -1,0 +1,1327 @@
+namespace constructionwand
+
+// Core wand algorithms matching upstream `WandUtil`, `WandJob`,
+// `ActionConstruction`, `ActionAngel`, `ActionDestruction`,
+// `SupplierInventory`, `SupplierRandom`, `PlaceSnapshot`, and `DestroySnapshot`.
+
+/// Minecraft `Direction.DOWN` (`0`).
+pub const FACE_DOWN: u8 = 0u8
+/// Minecraft `Direction.UP` (`1`).
+pub const FACE_UP: u8 = 1u8
+/// Minecraft `Direction.NORTH` (`2`, `-Z`).
+pub const FACE_NORTH: u8 = 2u8
+/// Minecraft `Direction.SOUTH` (`3`, `+Z`).
+pub const FACE_SOUTH: u8 = 3u8
+/// Minecraft `Direction.WEST` (`4`, `-X`).
+pub const FACE_WEST: u8 = 4u8
+/// Minecraft `Direction.EAST` (`5`, `+X`).
+pub const FACE_EAST: u8 = 5u8
+
+/// Maximum vanilla horizontal world-bounds coordinate (`30_000_000`).
+pub const WORLD_MAX_XZ: i32 = 29_999_999i32
+
+/// Default standing player bounding-box height (blocks).
+pub const PLAYER_HEIGHT_STAND: f64 = 1.8f64
+
+/// Default sneaking player bounding-box height (blocks).
+pub const PLAYER_HEIGHT_SNEAK: f64 = 1.5f64
+
+/// Default player bounding-box half-width (blocks).
+pub const PLAYER_HALF_WIDTH: f64 = 0.3f64
+
+/// Maximum fall distance (blocks) allowed for Survival Angel Core mid-air placement when `AngelFalling` is `false`.
+pub const ANGEL_MAX_FALL_DIST: f32 = 10.0f32
+
+/// Maximum BFS queue expansions per job to guard against degenerate worlds.
+priv const WND_MAX_BFS_VISITS: u64 = 32_768u64
+
+/// Held wand lookup result (`MAIN_HAND` preferred over `OFF_HAND`, matching `WandUtil.holdingWand`).
+@derive(Copy, Eq)
+pub struct HeldWand {
+    /// Inventory slot holding the wand (`0..=8` or `40`).
+    pub slot: u16
+    /// Hand ordinal (`0` = main hand, `1` = offhand).
+    pub hand: u8
+    /// Wand tier.
+    pub tier: WandTier
+    /// Raw stack handle.
+    pub stack: marrow.StackHandle
+}
+
+/// Raycast/interaction target passed to `plan_wand_job`.
+@derive(Copy)
+pub struct HitInfo {
+    /// `true` when targeting a block, `false` for an in-air miss.
+    pub is_block: bool
+    /// Dimension ID.
+    pub dim: i32
+    /// Targeted block coordinate (or player block pos for in-air miss).
+    pub pos: BlockPos
+    /// Clicked face (`0..=5`).
+    pub face: u8
+    /// Fractional Y coordinate inside the clicked block (`0.0..=1.0`).
+    pub hit_frac_y: f64
+}
+
+/// Snapshot of a player's placement context (server-authoritative on execution).
+@derive(Copy)
+pub struct PlayerCtx {
+    /// Player entity ID (`0` for local client preview).
+    pub player_id: u32
+    /// Dimension ID.
+    pub dim: i32
+    /// Feet position in world space.
+    pub pos: marrow.Vec3d
+    /// Yaw in degrees.
+    pub yaw: f32
+    /// Pitch in degrees.
+    pub pitch: f32
+    /// `true` in Creative mode.
+    pub creative: bool
+    /// `true` in Spectator or Adventure mode (cannot modify blocks).
+    pub cannot_build: bool
+    /// `true` when sneaking/crouching.
+    pub sneaking: bool
+    /// Current fall distance in blocks (`0.0` until `GAP-CW-10` exposes `Entity.fallDistance`).
+    pub fall_distance: f32
+}
+
+/// One planned or executed block mutation (matching `PlaceSnapshot` / `DestroySnapshot`).
+@derive(Copy, Eq)
+pub struct Snapshot {
+    /// `true` for `DestroySnapshot`, `false` for `PlaceSnapshot`.
+    pub is_destroy: bool
+    /// Target world block coordinate.
+    pub pos: BlockPos
+    /// Block state placed (for `Place`) or removed (for `Destroy`).
+    pub state_id: u32
+    /// Base block `XXH64` ID of `state_id`.
+    pub block_hash: u64
+    /// Previous block state before `Place` (for atomic rollback via `force_restore`).
+    pub prev_state_id: u32
+    /// Required/refunded item `XXH64` hash (`0` for `Destroy`).
+    pub item_hash: u64
+    /// Supporting block state for `TARGET` mode recalculation (`0` if none).
+    pub supporting_state_id: u32
+    /// Whether `TARGET` direction mode was active.
+    pub target_mode: bool
+    /// Whether an item was actually deducted in Survival (blocks Creative->Survival undo dupes).
+    pub paid: bool
+    /// Whether the placed block was a single slab (`type=top` or `type=bottom`).
+    pub is_single_slab: bool
+}
+
+/// Item supply tracker backing `SupplierInventory` and `SupplierRandom`.
+pub struct WandSupplier {
+    /// Candidate item pool (ordered or weighted random).
+    pub pool: ItemPool
+    /// Remaining virtual count per item hash during planning.
+    pub counts: Map<u64, u32>
+}
+
+/// Planned `WandJob` ready for preview or server-side execution.
+pub struct WandJob {
+    /// Active wand tier.
+    pub tier: WandTier
+    /// Inventory slot holding the wand.
+    pub wand_slot: u16
+    /// Options snapshot used to plan this job.
+    pub options: WandOptions
+    /// Hit target used to plan this job.
+    pub hit: HitInfo
+    /// Planned snapshots in execution order.
+    pub snapshots: Vec<Snapshot>
+}
+
+/// Result of executing a `WandJob` on the server.
+pub struct JobOutcome {
+    /// Snapshots that actually succeeded and were committed.
+    pub executed: Vec<Snapshot>
+    /// Number of Survival durability points owed (1 per executed block; `0` in Creative or Infinity).
+    pub durability_cost: u32
+    /// `true` if any `ComponentInternTable` entry was newly created (e.g. container extraction).
+    pub meta_dirty: bool
+}
+
+/// Returns the unit normal `(dx, dy, dz)` for face `0..=5`.
+pub fn face_normal(face: u8) -> (i32, i32, i32) {
+    match face {
+        0u8 => (0i32, -1i32, 0i32),
+        1u8 => (0i32, 1i32, 0i32),
+        2u8 => (0i32, 0i32, -1i32),
+        3u8 => (0i32, 0i32, 1i32),
+        4u8 => (-1i32, 0i32, 0i32),
+        5u8 => (1i32, 0i32, 0i32),
+        _ => (0i32, 0i32, 0i32),
+    }
+}
+
+/// Returns the opposite face for `0..=5`.
+pub fn face_opposite(face: u8) -> u8 {
+    match face {
+        0u8 => FACE_UP,
+        1u8 => FACE_DOWN,
+        2u8 => FACE_SOUTH,
+        3u8 => FACE_NORTH,
+        4u8 => FACE_EAST,
+        5u8 => FACE_WEST,
+        _ => face,
+    }
+}
+
+/// Offsets `p` by one block along `face`.
+pub fn pos_offset(p: BlockPos, face: u8) -> BlockPos {
+    let (dx, dy, dz): (i32, i32, i32) = face_normal(face)
+    BlockPos { x: p.x + dx, y: p.y + dy, z: p.z + dz }
+}
+
+/// Offsets `p` by `(dx, dy, dz)`.
+pub fn pos_add(p: BlockPos, dx: i32, dy: i32, dz: i32) -> BlockPos {
+    BlockPos { x: p.x + dx, y: p.y + dy, z: p.z + dz }
+}
+
+/// Horizontal Chebyshev distance matching upstream `WandUtil.blockDistance`.
+pub fn block_distance_xz(a: BlockPos, b: BlockPos) -> u64 {
+    let dx: i64 = a.x.to_i64() - b.x.to_i64()
+    let dz: i64 = a.z.to_i64() - b.z.to_i64()
+    let ax: u64 = if dx < 0i64 { (-dx).to_u64() } else { dx.to_u64() }
+    let az: u64 = if dz < 0i64 { (-dz).to_u64() } else { dz.to_u64() }
+    if ax > az { ax } else { az }
+}
+
+/// Converts a world-space `Vec3d` to a `BlockPos` using `floor` (matching `Entity.blockPosition()`).
+pub fn pos_floor(v: marrow.Vec3d) -> BlockPos {
+    BlockPos {
+        x: wnd_clamp_f64_i32(std.f64.floor(v.x)),
+        y: wnd_clamp_f64_i32(std.f64.floor(v.y)),
+        z: wnd_clamp_f64_i32(std.f64.floor(v.z)),
+    }
+}
+
+/// Converts a world-space `Vec3d` to a `BlockPos` using `Math.round` (`floor(x + 0.5)`),
+/// matching upstream `WandUtil.posFromVec` for Angel Core mid-air placement.
+pub fn pos_round(v: marrow.Vec3d) -> BlockPos {
+    BlockPos {
+        x: wnd_clamp_f64_i32(std.f64.floor(v.x + 0.5f64)),
+        y: wnd_clamp_f64_i32(std.f64.floor(v.y + 0.5f64)),
+        z: wnd_clamp_f64_i32(std.f64.floor(v.z + 0.5f64)),
+    }
+}
+
+/// Computes the unit Minecraft look vector from `(yaw_deg, pitch_deg)`.
+pub fn look_vector(yaw_deg: f32, pitch_deg: f32) -> marrow.Vec3d {
+    let deg2rad: f64 = 0.017453292519943295f64
+    let yaw: f64 = if std.f32.is_finite(yaw_deg) { yaw_deg.to_f64() * deg2rad } else { 0.0f64 }
+    let pitch: f64 = if std.f32.is_finite(pitch_deg) { pitch_deg.to_f64() * deg2rad } else { 0.0f64 }
+    let cp: f64 = std.f64.cos(pitch)
+    marrow.Vec3d {
+        x: -std.f64.sin(yaw) * cp,
+        y: -std.f64.sin(pitch),
+        z: std.f64.cos(yaw) * cp,
+    }
+}
+
+/// Returns the nearest `Direction` (`0..=5`) to `v`, matching `WandUtil.fromVector`.
+pub fn face_from_vector(v: marrow.Vec3d) -> u8 {
+    let ax: f64 = if v.x < 0.0f64 { -v.x } else { v.x }
+    let ay: f64 = if v.y < 0.0f64 { -v.y } else { v.y }
+    let az: f64 = if v.z < 0.0f64 { -v.z } else { v.z }
+    if ay >= ax && ay >= az {
+        if v.y >= 0.0f64 { FACE_UP } else { FACE_DOWN }
+    } else if ax >= az {
+        if v.x >= 0.0f64 { FACE_EAST } else { FACE_WEST }
+    } else {
+        if v.z >= 0.0f64 { FACE_SOUTH } else { FACE_NORTH }
+    }
+}
+
+/// Returns the `meta_id` (`u32`) stored in `stack.aux_val`.
+pub fn stack_meta_id(stack: marrow.StackHandle) -> u32 {
+    (stack.aux_val & 0xFFFF_FFFFu64).to_u32()
+}
+
+/// Returns `true` when `stack` matches a plain unpatched `new ItemStack(item_hash)`.
+pub fn stack_equals_plain(stack: marrow.StackHandle, item_hash: u64) -> bool {
+    !marrow.stack_handle_is_empty(stack)
+        && stack.amount > 0i64
+        && stack.key.bits == item_hash
+        && stack_meta_id(stack) == component.META_ID_EMPTY
+}
+
+/// Finds the wand held by `player_id` (main hand first, then offhand), matching `WandUtil.holdingWand`.
+pub fn holding_wand(player_id: u32) -> Option<HeldWand> needs { marrow.WorldRead } {
+    let sel: u32 = marrow.WorldRead.player_selected_slot(player_id.to_u64())
+    if sel <= marrow.PLAYER_MAX_HOTBAR_SLOT {
+        let slot: u16 = sel.to_u16()
+        let main_st: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, slot)
+        if !marrow.stack_handle_is_empty(main_st) && wand_tier_of(main_st.key.bits) is .Some(tier) {
+            return .Some(HeldWand { slot: slot, hand: 0u8, tier: tier, stack: main_st })
+        }
+    }
+    let off_st: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, SLOT_OFFHAND)
+    if !marrow.stack_handle_is_empty(off_st) && wand_tier_of(off_st.key.bits) is .Some(tier) {
+        return .Some(HeldWand { slot: SLOT_OFFHAND, hand: 1u8, tier: tier, stack: off_st })
+    }
+    .None
+}
+
+/// Computes remaining durability for `tier` in `slot` of `player_id`.
+/// Returns `CFG_I32_MAX` for Infinity Wand or unbreakable stacks.
+pub fn remaining_durability(
+    player_id: u32,
+    slot: u16,
+    tier: WandTier,
+    cfg: ServerConfig,
+) -> u32 needs { marrow.WorldRead } {
+    let props: WandProps = cfg.props_for(tier)
+    if props.durability <= 0i32 {
+        return CFG_I32_MAX
+    }
+    let cfg_max: u32 = props.durability.to_u32()
+    match marrow.WorldRead.player_item_details(player_id, slot) {
+        .None => cfg_max,
+        .Some(det) => {
+            if (det.flags & marrow.ITEM_FLAG_UNBREAKABLE) != 0u32 {
+                return CFG_I32_MAX
+            }
+            let max_d: u32 = if det.max_damage > 0u32 && det.max_damage < cfg_max {
+                det.max_damage
+            } else {
+                cfg_max
+            }
+            if det.damage >= max_d { 0u32 } else { max_d - det.damage }
+        },
+    }
+}
+
+/// Queries `BlockFacts` for a single `state_id`.
+pub fn query_block_facts(state_id: u32) -> marrow.BlockFacts needs { marrow.WorldRead } {
+    let inp: [u32; 1] = [state_id]
+    let out: [marrow.BlockFacts; 1] = [marrow.block_facts_empty()]
+    let n: u32 = marrow.WorldRead.block_facts(inp, mut out)
+    if n == 0u32 { marrow.block_facts_empty() } else { out[0u64] }
+}
+
+/// Returns `true` when `pos` is within dimension Y bounds and horizontal world bounds.
+pub fn is_in_world_bounds(dim: i32, pos: BlockPos) -> bool needs { marrow.WorldRead } {
+    if pos.x < -WORLD_MAX_XZ || pos.x > WORLD_MAX_XZ || pos.z < -WORLD_MAX_XZ || pos.z > WORLD_MAX_XZ {
+        return false
+    }
+    match marrow.WorldRead.world_info(dim) {
+        .Some(info) => {
+            if info.height <= 0i32 {
+                return pos.y >= -64i32 && pos.y < 320i32
+            }
+            let max_y: i64 = info.min_y.to_i64() + info.height.to_i64()
+            pos.y >= info.min_y && pos.y.to_i64() < max_y
+        },
+        .None => pos.y >= -64i32 && pos.y < 320i32,
+    }
+}
+
+/// Returns `true` when `pos` is in bounds, loaded, allowed for the player's game mode,
+/// and within `cfg.max_range` (matching `WandUtil.isPositionModifiable`).
+pub fn is_position_modifiable(
+    pctx: PlayerCtx,
+    pos: BlockPos,
+    cfg: ServerConfig,
+) -> bool needs { marrow.WorldRead } {
+    if pctx.cannot_build {
+        return false
+    }
+    if !is_in_world_bounds(pctx.dim, pos) {
+        return false
+    }
+    if !marrow.WorldRead.is_loaded(pctx.dim, pos.x >> 4i32, pos.z >> 4i32) {
+        return false
+    }
+    if cfg.max_range > 0u32 {
+        let ppos: BlockPos = pos_floor(pctx.pos)
+        if block_distance_xz(ppos, pos) > cfg.max_range.to_u64() {
+            return false
+        }
+    }
+    true
+}
+
+/// Returns `true` when `pos` can accept a placed block (matching `WandUtil.isPositionPlaceable`).
+pub fn is_position_placeable(
+    pctx: PlayerCtx,
+    pos: BlockPos,
+    replace: bool,
+    cfg: ServerConfig,
+    mut cat: BlockCatalog,
+) -> bool needs { marrow.WorldRead } {
+    if !is_position_modifiable(pctx, pos, cfg) {
+        return false
+    }
+    let st: u32 = marrow.WorldRead.get_block(pctx.dim, pos.x, pos.y, pos.z)
+    if st == marrow.BLOCK_UNLOADED {
+        return false
+    }
+    if st == 0u32 || is_air_hash(cat.base_hash(st)) {
+        return true
+    }
+    if !replace {
+        return false
+    }
+    let facts: marrow.BlockFacts = query_block_facts(st)
+    (facts.flags & marrow.BLOCK_KNOWN) != 0u32 && (facts.flags & marrow.BLOCK_REPLACEABLE) != 0u32
+}
+
+/// Returns `true` when `pos` may be destroyed by Destruction Core.
+/// Never allows destroying unloaded, air, unbreakable (`hardness < 0`), or `BLOCK_ENTITY` blocks.
+pub fn is_block_removable(
+    pctx: PlayerCtx,
+    pos: BlockPos,
+    cfg: ServerConfig,
+    mut cat: BlockCatalog,
+) -> bool needs { marrow.WorldRead } {
+    if !is_position_modifiable(pctx, pos, cfg) {
+        return false
+    }
+    let st: u32 = marrow.WorldRead.get_block(pctx.dim, pos.x, pos.y, pos.z)
+    if st == 0u32 || st == marrow.BLOCK_UNLOADED || is_air_hash(cat.base_hash(st)) {
+        return false
+    }
+    let facts: marrow.BlockFacts = query_block_facts(st)
+    if (facts.flags & marrow.BLOCK_KNOWN) == 0u32 {
+        return false
+    }
+    if !std.f32.is_finite(facts.hardness) || facts.hardness < 0.0f32 {
+        return false
+    }
+    if (facts.flags & marrow.BLOCK_ENTITY) != 0u32 {
+        return false
+    }
+    true
+}
+
+/// Returns `true` when `pos` is air or has an empty collision shape (matching `WandUtil.isBlockPermeable`).
+pub fn is_block_permeable(dim: i32, pos: BlockPos, mut cat: BlockCatalog) -> bool needs { marrow.WorldRead } {
+    let st: u32 = marrow.WorldRead.get_block(dim, pos.x, pos.y, pos.z)
+    if st == marrow.BLOCK_UNLOADED {
+        return false
+    }
+    if st == 0u32 || is_air_hash(cat.base_hash(st)) {
+        return true
+    }
+    let facts: marrow.BlockFacts = query_block_facts(st)
+    if (facts.flags & marrow.BLOCK_KNOWN) == 0u32 {
+        return false
+    }
+    facts.box_count == 0u32
+}
+
+/// Computes the union AABB of `state_id`'s collision boxes in local `[0,1]` coordinates.
+/// Returns `.None` when the block has no collision shape.
+pub fn collision_bounds_local(state_id: u32) -> Option<(marrow.Vec3d, marrow.Vec3d)> needs { marrow.WorldRead } {
+    let facts: marrow.BlockFacts = query_block_facts(state_id)
+    if (facts.flags & marrow.BLOCK_KNOWN) == 0u32 {
+        // Fail safe to full cube if unknown so we never suffocate entities.
+        return .Some((
+            marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 },
+            marrow.Vec3d { x: 1.0f64, y: 1.0f64, z: 1.0f64 },
+        ))
+    }
+    if facts.box_count == 0u32 {
+        return .None
+    }
+    let buf: [f32; 96] = [0.0f32; 96]
+    let want: u32 = if facts.box_count > 16u32 { 16u32 } else { facts.box_count }
+    let got: u32 = marrow.WorldRead.block_boxes(facts.first_box, mut buf[0u64..want.to_u64() * 6u64])
+    if got == 0u32 {
+        return .Some((
+            marrow.Vec3d { x: 0.0f64, y: 0.0f64, z: 0.0f64 },
+            marrow.Vec3d { x: 1.0f64, y: 1.0f64, z: 1.0f64 },
+        ))
+    }
+    let min_x: f64 = buf[0u64].to_f64()
+    let min_y: f64 = buf[1u64].to_f64()
+    let min_z: f64 = buf[2u64].to_f64()
+    let max_x: f64 = buf[3u64].to_f64()
+    let max_y: f64 = buf[4u64].to_f64()
+    let max_z: f64 = buf[5u64].to_f64()
+    let i: u64 = 1u64
+    while i < got.to_u64() {
+        let o: u64 = i * 6u64
+        if buf[o].to_f64() < min_x { min_x = buf[o].to_f64() }
+        if buf[o + 1u64].to_f64() < min_y { min_y = buf[o + 1u64].to_f64() }
+        if buf[o + 2u64].to_f64() < min_z { min_z = buf[o + 2u64].to_f64() }
+        if buf[o + 3u64].to_f64() > max_x { max_x = buf[o + 3u64].to_f64() }
+        if buf[o + 4u64].to_f64() > max_y { max_y = buf[o + 4u64].to_f64() }
+        if buf[o + 5u64].to_f64() > max_z { max_z = buf[o + 5u64].to_f64() }
+        i += 1u64
+    }
+    .Some((
+        marrow.Vec3d { x: min_x, y: min_y, z: min_z },
+        marrow.Vec3d { x: max_x, y: max_y, z: max_z },
+    ))
+}
+
+/// Returns `true` when any non-spectator living entity (including the acting player)
+/// overlaps `state_id`'s collision bounds at `pos` (matching `WandUtil.entitiesCollidingWithBlock`).
+pub fn entities_colliding_with_block(
+    dim: i32,
+    state_id: u32,
+    pos: BlockPos,
+    pctx: PlayerCtx,
+) -> bool needs { marrow.WorldRead } {
+    let .Some((lmin, lmax)) = collision_bounds_local(state_id) else { return false }
+    let bmin: marrow.Vec3d = marrow.Vec3d {
+        x: pos.x.to_f64() + lmin.x,
+        y: pos.y.to_f64() + lmin.y,
+        z: pos.z.to_f64() + lmin.z,
+    }
+    let bmax: marrow.Vec3d = marrow.Vec3d {
+        x: pos.x.to_f64() + lmax.x,
+        y: pos.y.to_f64() + lmax.y,
+        z: pos.z.to_f64() + lmax.z,
+    }
+    // Always test the acting player's live AABB directly (also covers client preview before entity mirror).
+    if pctx.dim == dim && !wnd_is_spectator(pctx.player_id) {
+        let ph: f64 = if pctx.sneaking { PLAYER_HEIGHT_SNEAK } else { PLAYER_HEIGHT_STAND }
+        let pmin: marrow.Vec3d = marrow.Vec3d {
+            x: pctx.pos.x - PLAYER_HALF_WIDTH,
+            y: pctx.pos.y,
+            z: pctx.pos.z - PLAYER_HALF_WIDTH,
+        }
+        let pmax: marrow.Vec3d = marrow.Vec3d {
+            x: pctx.pos.x + PLAYER_HALF_WIDTH,
+            y: pctx.pos.y + ph,
+            z: pctx.pos.z + PLAYER_HALF_WIDTH,
+        }
+        if wnd_aabb_intersects(bmin, bmax, pmin, pmax) {
+            return true
+        }
+    }
+    let eids: [ai.EntityId; 32] = [ai.ENTITY_NULL; 32]
+    let n: u32 = marrow.WorldRead.entity_query_box(dim, bmin, bmax, mut eids)
+    let player_type: u64 = id_hash_str("minecraft:player")
+    let i: u64 = 0u64
+    while i < n.to_u64() && i < 32u64 {
+        let eid: ai.EntityId = eids[i]
+        if marrow.WorldRead.entity_get(eid) is .Some(info) {
+            let dead: bool = (info.flags & marrow.ENTITY_FLAG_DEAD) != 0u32
+            // Mc264Adapter sets health > 0 exclusively for alive LivingEntity instances.
+            if !dead && info.health > 0.0f32 && wnd_aabb_intersects(bmin, bmax, info.bb_min, info.bb_max) {
+                let is_spec: bool = if info.type_hash == player_type {
+                    wnd_is_spectator((eid.bits & 0xFFFF_FFFFu64).to_u32())
+                } else {
+                    false
+                }
+                if !is_spec {
+                    return true
+                }
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Counts plain `item_hash` across offhand + hotbar + main inventory (and readable
+/// shulker boxes/bundles in `meta`), matching upstream `WandUtil.countItem`.
+pub fn count_player_item(
+    player_id: u32,
+    creative: bool,
+    item_hash: u64,
+    item_id: str,
+    meta: component.ComponentInternTable,
+) -> u32 needs { marrow.WorldRead } {
+    if item_hash == 0u64 || item_hash == air_hash() {
+        return 0u32
+    }
+    if creative {
+        return CFG_I32_MAX
+    }
+    let total: u32 = 0u32
+    let idx: u16 = 0u16
+    while idx <= SLOT_OFFHAND {
+        // Skip armor slots 36..=39 (upstream getFullInv = offhand + items[0..36]).
+        if idx < MAIN_INV_END || idx == SLOT_OFFHAND {
+            let st: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, idx)
+            if !marrow.stack_handle_is_empty(st) && st.amount > 0i64 {
+                if stack_equals_plain(st, item_hash) {
+                    let add: u32 = if st.amount > CFG_I32_MAX.to_i64() { CFG_I32_MAX } else { st.amount.to_u32() }
+                    total = if total > CFG_I32_MAX - add { CFG_I32_MAX } else { total + add }
+                } else if st.amount == 1i64 && !item_id.is_empty() {
+                    let mid: u32 = stack_meta_id(st)
+                    if mid != 0u32 && mid != 0xFFFF_FFFFu32 {
+                        if meta.lookup_by_id(mid) is .Some(raw) {
+                            let add: u32 = container_count_in_mcp1(st.key.bits, st.amount, raw, item_id)
+                            total = if total > CFG_I32_MAX - add { CFG_I32_MAX } else { total + add }
+                        }
+                    }
+                }
+            }
+        }
+        idx += 1u16
+    }
+    total
+}
+
+/// Deducts `need` plain `item_hash` from `player_id` in exact upstream `SupplierInventory.takeItemStack` order:
+/// 1. Main inventory (`9..36`) loose items
+/// 2. Main inventory (`9..36`) containers (shulker boxes / bundles)
+/// 3. Hotbar + offhand (`0..9`, `40`) containers
+/// 4. Hotbar + offhand (`0..9`, `40`) loose items
+/// Returns `(remaining_unfilled, meta_dirty)`.
+pub fn take_player_items(
+    player_id: u32,
+    creative: bool,
+    item_hash: u64,
+    item_id: str,
+    need: u32,
+    mut meta: component.ComponentInternTable,
+) -> (u32, bool) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if need == 0u32 || creative {
+        return (0u32, false)
+    }
+    if item_hash == 0u64 || item_hash == air_hash() {
+        return (need, false)
+    }
+    let rem: u32 = need
+    let dirty: bool = false
+    // 1. Main inv loose
+    let (r1, d1): (u32, bool) = wnd_take_range(player_id, MAIN_INV_START, MAIN_INV_END, false, false, item_hash, item_id, rem, mut meta)
+    rem = r1
+    dirty = dirty || d1
+    if rem == 0u32 { return (0u32, dirty) }
+    // 2. Main inv containers
+    let (r2, d2): (u32, bool) = wnd_take_range(player_id, MAIN_INV_START, MAIN_INV_END, false, true, item_hash, item_id, rem, mut meta)
+    rem = r2
+    dirty = dirty || d2
+    if rem == 0u32 { return (0u32, dirty) }
+    // 3. Hotbar + offhand containers
+    let (r3, d3): (u32, bool) = wnd_take_range(player_id, 0u16, HOTBAR_COUNT, true, true, item_hash, item_id, rem, mut meta)
+    rem = r3
+    dirty = dirty || d3
+    if rem == 0u32 { return (0u32, dirty) }
+    // 4. Hotbar + offhand loose
+    let (r4, d4): (u32, bool) = wnd_take_range(player_id, 0u16, HOTBAR_COUNT, true, false, item_hash, item_id, rem, mut meta)
+    (r4, dirty || d4)
+}
+
+/// Builds a `WandSupplier` matching `SupplierInventory` or `SupplierRandom`.
+pub fn build_supplier(
+    pctx: PlayerCtx,
+    opts: WandOptions,
+    target_item_hash: u64,
+    cfg: ServerConfig,
+    cat: BlockCatalog,
+    meta: component.ComponentInternTable,
+    rng_seed: u64,
+) -> WandSupplier needs { marrow.WorldRead } {
+    let sup: WandSupplier = WandSupplier {
+        pool: if opts.random { ItemPool.weighted_random(rng_seed) } else { ItemPool.ordered() },
+        counts: Map.new<u64, u32>(),
+    }
+    if opts.random {
+        let s: u16 = 0u16
+        while s < HOTBAR_COUNT {
+            let st: marrow.StackHandle = marrow.WorldRead.player_slot_get(pctx.player_id, s)
+            if !marrow.stack_handle_is_empty(st) && cat.is_block_item(st.key.bits) {
+                wnd_supplier_add(mut sup, pctx, st.key.bits, cat, meta)
+            }
+            s += 1u16
+        }
+        let off: marrow.StackHandle = marrow.WorldRead.player_slot_get(pctx.player_id, SLOT_OFFHAND)
+        if !marrow.stack_handle_is_empty(off) && cat.is_block_item(off.key.bits) {
+            wnd_supplier_add(mut sup, pctx, off.key.bits, cat, meta)
+        }
+        return sup
+    }
+    // Offhand block override (matching SupplierInventory.getSupply).
+    let off: marrow.StackHandle = marrow.WorldRead.player_slot_get(pctx.player_id, SLOT_OFFHAND)
+    if !marrow.stack_handle_is_empty(off) && cat.is_block_item(off.key.bits) {
+        wnd_supplier_add(mut sup, pctx, off.key.bits, cat, meta)
+        return sup
+    }
+    if target_item_hash != 0u64 && cat.is_block_item(target_item_hash) {
+        wnd_supplier_add(mut sup, pctx, target_item_hash, cat, meta)
+        if opts.match_mode != .Exact {
+            let repls: Vec<u64> = Vec.new<u64>()
+            cfg.replacements.collect_matching(target_item_hash, mut repls)
+            let i: u64 = 0u64
+            while i < repls.len() {
+                let rh: u64 = repls[i]
+                if cat.is_block_item(rh) {
+                    wnd_supplier_add(mut sup, pctx, rh, cat, meta)
+                }
+                i += 1u64
+            }
+        }
+    }
+    sup
+}
+
+/// Computes the block state to place at `pos` for `item_hash`, returning `(state_id, is_single_slab)`
+/// or `.None` if disallowed (unplaceable, forbidden TE, colliding living entity, or unknown state).
+pub fn resolve_place_blockstate(
+    pctx: PlayerCtx,
+    hit: HitInfo,
+    pos: BlockPos,
+    item_hash: u64,
+    supporting_state_id: u32,
+    target_mode: bool,
+    cfg: ServerConfig,
+    mut cat: BlockCatalog,
+) -> Option<(u32, bool)> needs { marrow.WorldRead } {
+    let .Some(base_id) = cat.block_id_for_item(item_hash) else { return .None }
+    let .Some(def_state) = marrow.WorldRead.block_state_id(base_id) else { return .None }
+    let def_facts: marrow.BlockFacts = query_block_facts(def_state)
+    let has_te: bool = (def_facts.flags & marrow.BLOCK_ENTITY) != 0u32
+    if !is_te_allowed(cfg, has_te, base_id) {
+        return .None
+    }
+    let chosen: u32 = def_state
+    if cat.state_name(def_state) is .Some(def_name) {
+        if parse_block_state(def_name) is .Some(ps) {
+            if !ps.keys.is_empty() {
+                apply_player_orientation(mut ps, hit.face, pctx.yaw, hit.hit_frac_y)
+                if marrow.WorldRead.block_state_id(ps.format()) is .Some(oriented) {
+                    chosen = oriented
+                }
+                if target_mode && supporting_state_id != 0u32 {
+                    if cat.state_name(supporting_state_id) is .Some(sup_name) {
+                        if parse_block_state(sup_name) is .Some(sup_ps) {
+                            let .Some(cur_name) = cat.state_name(chosen) else { return .None }
+                            if parse_block_state(cur_name) is .Some(cur_ps) {
+                                copy_target_properties(mut cur_ps, sup_ps)
+                                if marrow.WorldRead.block_state_id(cur_ps.format()) is .Some(copied) {
+                                    chosen = copied
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    if entities_colliding_with_block(pctx.dim, chosen, pos, pctx) {
+        return .None
+    }
+    let single_slab: bool = match cat.state_name(chosen) {
+        .Some(cn) => cn.contains("type=top") || cn.contains("type=bottom"),
+        .None => false,
+    }
+    .Some((chosen, single_slab))
+}
+
+/// Plans a `WandJob` (matching `ItemWand.getWandJob` and `WandJob.getSnapshots`).
+pub fn plan_wand_job(
+    pctx: PlayerCtx,
+    hit: HitInfo,
+    held: HeldWand,
+    opts: WandOptions,
+    cfg: ServerConfig,
+    mut cat: BlockCatalog,
+    meta: component.ComponentInternTable,
+    rng_seed: u64,
+) -> WandJob needs { marrow.WorldRead } {
+    let empty_job: WandJob = WandJob {
+        tier: held.tier,
+        wand_slot: held.slot,
+        options: opts,
+        hit: hit,
+        snapshots: Vec.new<Snapshot>(),
+    }
+    if pctx.cannot_build || (hit.is_block && hit.face > 5u8) {
+        return empty_job
+    }
+    let core: CoreKind = opts.active_core()
+    let raw_limit: u32 = if pctx.creative && held.tier == .Infinity {
+        cfg.limit_creative
+    } else {
+        let act_lim: u32 = cfg.action_limit(held.tier, core)
+        if pctx.creative {
+            act_lim
+        } else {
+            let rem_dur: u32 = remaining_durability(pctx.player_id, held.slot, held.tier, cfg)
+            if rem_dur < act_lim { rem_dur } else { act_lim }
+        }
+    }
+    let limit: u32 = if raw_limit > MAX_JOB_BLOCKS_CAP { MAX_JOB_BLOCKS_CAP } else { raw_limit }
+    if limit == 0u32 && (hit.is_block || core != .Angel) {
+        return empty_job
+    }
+
+    let target_item: u64 = if hit.is_block {
+        let tst: u32 = marrow.WorldRead.get_block(pctx.dim, hit.pos.x, hit.pos.y, hit.pos.z)
+        let bh: u64 = cat.base_hash(tst)
+        if cat.is_block_item(bh) { bh } else { 0u64 }
+    } else {
+        0u64
+    }
+    let sup: WandSupplier = if core == .Destruction {
+        WandSupplier { pool: ItemPool.ordered(), counts: Map.new<u64, u32>() }
+    } else {
+        build_supplier(pctx, opts, target_item, cfg, cat, meta, rng_seed)
+    }
+
+    let snaps: Vec<Snapshot> = match core {
+        .Default => if hit.is_block {
+            action_construction(pctx, hit, opts, cfg, mut sup, mut cat, limit)
+        } else {
+            Vec.new<Snapshot>()
+        },
+        .Angel => if hit.is_block {
+            action_angel_block(pctx, hit, opts, cfg, mut sup, mut cat, limit)
+        } else {
+            // Require non-zero angel limit and durability in Survival.
+            let can_air: bool = if pctx.creative {
+                cfg.action_limit(held.tier, .Angel) > 0u32 || held.tier == .Infinity
+            } else {
+                limit > 0u32
+            }
+            if can_air {
+                action_angel_air(pctx, hit, opts, cfg, mut sup, mut cat)
+            } else {
+                Vec.new<Snapshot>()
+            }
+        },
+        .Destruction => if hit.is_block {
+            action_destruction(pctx, hit, opts, cfg, mut cat, limit)
+        } else {
+            Vec.new<Snapshot>()
+        },
+    }
+    WandJob {
+        tier: held.tier,
+        wand_slot: held.slot,
+        options: opts,
+        hit: hit,
+        snapshots: move snaps,
+    }
+}
+
+/// Exact 8-neighbor BFS matching upstream `ActionConstruction.getSnapshots`.
+pub fn action_construction(
+    pctx: PlayerCtx,
+    hit: HitInfo,
+    opts: WandOptions,
+    cfg: ServerConfig,
+    mut sup: WandSupplier,
+    mut cat: BlockCatalog,
+    limit: u32,
+) -> Vec<Snapshot> needs { marrow.WorldRead } {
+    let out: Vec<Snapshot> = Vec.new<Snapshot>()
+    if limit == 0u32 || !wnd_face_allowed_by_lock(hit.face, opts) {
+        return out
+    }
+    let target_state: u32 = marrow.WorldRead.get_block(pctx.dim, hit.pos.x, hit.pos.y, hit.pos.z)
+    if target_state == 0u32 || target_state == marrow.BLOCK_UNLOADED {
+        return out
+    }
+    let target_hash: u64 = cat.base_hash(target_state)
+    if is_air_hash(target_hash) {
+        return out
+    }
+    let opp: u8 = face_opposite(hit.face)
+    let start: BlockPos = pos_offset(hit.pos, hit.face)
+    let queue: Vec<BlockPos> = Vec.new<BlockPos>()
+    let visited: Set<BlockPos> = Set.new<BlockPos>()
+    queue.push(start)
+    let head: u64 = 0u64
+    let visits: u64 = 0u64
+    while head < queue.len() && out.len() < limit.to_u64() && visits < WND_MAX_BFS_VISITS {
+        let cur: BlockPos = queue[head]
+        head += 1u64
+        visits += 1u64
+        if visited.contains(cur) {
+            continue
+        }
+        let sup_pos: BlockPos = pos_offset(cur, opp)
+        let sup_state: u32 = marrow.WorldRead.get_block(pctx.dim, sup_pos.x, sup_pos.y, sup_pos.z)
+        if sup_state == marrow.BLOCK_UNLOADED {
+            continue
+        }
+        let sup_hash: u64 = cat.base_hash(sup_state)
+        if opts.match_blocks(cfg.replacements, target_hash, sup_hash) && visited.insert(cur) {
+            let .Some(snap) = wnd_supplier_next_snapshot(mut sup, pctx, hit, cur, sup_state, opts, cfg, mut cat) else {
+                continue
+            }
+            out.push(snap)
+            wnd_push_plane_neighbors(mut queue, cur, hit.face, opts)
+        }
+    }
+    out
+}
+
+/// Behind-block placement matching upstream `ActionAngel.getSnapshots`.
+pub fn action_angel_block(
+    pctx: PlayerCtx,
+    hit: HitInfo,
+    opts: WandOptions,
+    cfg: ServerConfig,
+    mut sup: WandSupplier,
+    mut cat: BlockCatalog,
+    limit: u32,
+) -> Vec<Snapshot> needs { marrow.WorldRead } {
+    let out: Vec<Snapshot> = Vec.new<Snapshot>()
+    let sup_state: u32 = marrow.WorldRead.get_block(pctx.dim, hit.pos.x, hit.pos.y, hit.pos.z)
+    if sup_state == 0u32 || sup_state == marrow.BLOCK_UNLOADED {
+        return out
+    }
+    let opp: u8 = face_opposite(hit.face)
+    let cur: BlockPos = hit.pos
+    let i: u32 = 0u32
+    while i < limit {
+        cur = pos_offset(cur, opp)
+        if wnd_supplier_next_snapshot(mut sup, pctx, hit, cur, sup_state, opts, cfg, mut cat) is .Some(snap) {
+            out.push(snap)
+            break
+        }
+        i += 1u32
+    }
+    out
+}
+
+/// Mid-air placement matching upstream `ActionAngel.getSnapshotsFromAir`.
+pub fn action_angel_air(
+    pctx: PlayerCtx,
+    hit: HitInfo,
+    opts: WandOptions,
+    cfg: ServerConfig,
+    mut sup: WandSupplier,
+    mut cat: BlockCatalog,
+) -> Vec<Snapshot> needs { marrow.WorldRead } {
+    let out: Vec<Snapshot> = Vec.new<Snapshot>()
+    if !pctx.creative && !cfg.angel_falling && pctx.fall_distance > ANGEL_MAX_FALL_DIST {
+        return out
+    }
+    let h: f64 = if pctx.sneaking { PLAYER_HEIGHT_SNEAK } else { PLAYER_HEIGHT_STAND }
+    let look: marrow.Vec3d = look_vector(pctx.yaw, pctx.pitch)
+    let place_vec: marrow.Vec3d = marrow.Vec3d {
+        x: pctx.pos.x + look.x * 2.0f64,
+        y: pctx.pos.y + h * 0.5f64 + look.y * 2.0f64,
+        z: pctx.pos.z + look.z * 2.0f64,
+    }
+    let cur: BlockPos = pos_round(place_vec)
+    let air_hit: HitInfo = HitInfo {
+        is_block: false,
+        dim: pctx.dim,
+        pos: pos_floor(pctx.pos),
+        face: face_from_vector(look),
+        hit_frac_y: hit.hit_frac_y,
+    }
+    if wnd_supplier_next_snapshot(mut sup, pctx, air_hit, cur, 0u32, opts, cfg, mut cat) is .Some(snap) {
+        out.push(snap)
+    }
+    out
+}
+
+/// Exact 8-neighbor BFS matching upstream `ActionDestruction.getSnapshots`.
+pub fn action_destruction(
+    pctx: PlayerCtx,
+    hit: HitInfo,
+    opts: WandOptions,
+    cfg: ServerConfig,
+    mut cat: BlockCatalog,
+    limit: u32,
+) -> Vec<Snapshot> needs { marrow.WorldRead } {
+    let out: Vec<Snapshot> = Vec.new<Snapshot>()
+    if limit == 0u32 || !wnd_face_allowed_by_lock(hit.face, opts) {
+        return out
+    }
+    let target_state: u32 = marrow.WorldRead.get_block(pctx.dim, hit.pos.x, hit.pos.y, hit.pos.z)
+    if target_state == 0u32 || target_state == marrow.BLOCK_UNLOADED {
+        return out
+    }
+    let target_hash: u64 = cat.base_hash(target_state)
+    if is_air_hash(target_hash) {
+        return out
+    }
+    let queue: Vec<BlockPos> = Vec.new<BlockPos>()
+    let visited: Set<BlockPos> = Set.new<BlockPos>()
+    queue.push(hit.pos)
+    let head: u64 = 0u64
+    let visits: u64 = 0u64
+    while head < queue.len() && out.len() < limit.to_u64() && visits < WND_MAX_BFS_VISITS {
+        let cur: BlockPos = queue[head]
+        head += 1u64
+        visits += 1u64
+        if visited.contains(cur) {
+            continue
+        }
+        // Only break blocks facing the player with no collidable block in front.
+        if !is_block_permeable(pctx.dim, pos_offset(cur, hit.face), mut cat) {
+            continue
+        }
+        let cur_state: u32 = marrow.WorldRead.get_block(pctx.dim, cur.x, cur.y, cur.z)
+        if cur_state == marrow.BLOCK_UNLOADED {
+            continue
+        }
+        let cur_hash: u64 = cat.base_hash(cur_state)
+        if opts.match_blocks(cfg.replacements, target_hash, cur_hash) && visited.insert(cur) {
+            if !is_block_removable(pctx, cur, cfg, mut cat) {
+                continue
+            }
+            out.push(Snapshot {
+                is_destroy: true,
+                pos: cur,
+                state_id: cur_state,
+                block_hash: cur_hash,
+                prev_state_id: cur_state,
+                item_hash: 0u64,
+                supporting_state_id: 0u32,
+                target_mode: false,
+                paid: false,
+                is_single_slab: false,
+            })
+            wnd_push_plane_neighbors(mut queue, cur, hit.face, opts)
+        }
+    }
+    out
+}
+
+/// Executes a planned `WandJob` server-side with strict 1:1 item conservation and
+/// atomic rollback when item deduction fails (matching upstream `WandJob.doIt`).
+/// Note: live `ItemStack.hurtAndBreak` awaits `GAP-CW-03`; `JobOutcome.durability_cost`
+/// reports the exact durability owed (and stops at `remaining_durability`).
+pub fn execute_wand_job(
+    job: WandJob,
+    pctx: PlayerCtx,
+    cfg: ServerConfig,
+    mut cat: BlockCatalog,
+    mut meta: component.ComponentInternTable,
+) -> JobOutcome needs { marrow.WorldRead, marrow.WorldWrite } {
+    let executed: Vec<Snapshot> = Vec.new<Snapshot>()
+    let dur_cost: u32 = 0u32
+    let meta_dirty: bool = false
+    if pctx.cannot_build || job.snapshots.is_empty() {
+        return JobOutcome { executed: move executed, durability_cost: 0u32, meta_dirty: false }
+    }
+    let damageable: bool = !pctx.creative && cfg.props_for(job.tier).durability > 0i32
+    let rem_dur: u32 = if damageable {
+        remaining_durability(pctx.player_id, job.wand_slot, job.tier, cfg)
+    } else {
+        CFG_I32_MAX
+    }
+    let i: u64 = 0u64
+    while i < job.snapshots.len() {
+        if damageable && dur_cost >= rem_dur {
+            break
+        }
+        // Verify wand is still present in its slot.
+        let cur_wand: marrow.StackHandle = marrow.WorldRead.player_slot_get(pctx.player_id, job.wand_slot)
+        if marrow.stack_handle_is_empty(cur_wand) || wand_tier_of(cur_wand.key.bits) != .Some(job.tier) {
+            break
+        }
+        let snap: Snapshot = job.snapshots[i]
+        if snap.is_destroy {
+            if is_block_removable(pctx, snap.pos, cfg, mut cat) {
+                let live_st: u32 = marrow.WorldRead.get_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z)
+                if cat.base_hash(live_st) == snap.block_hash {
+                    marrow.WorldWrite.set_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z, 0u32)
+                    let rec: Snapshot = snap
+                    rec.state_id = live_st
+                    rec.prev_state_id = live_st
+                    rec.paid = false
+                    executed.push(rec)
+                    if damageable {
+                        dur_cost += 1u32
+                    }
+                }
+            }
+        } else {
+            if is_position_placeable(pctx, snap.pos, job.options.replace, cfg, mut cat) {
+                let prev_st: u32 = marrow.WorldRead.get_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z)
+                if resolve_place_blockstate(
+                    pctx,
+                    job.hit,
+                    snap.pos,
+                    snap.item_hash,
+                    snap.supporting_state_id,
+                    snap.target_mode,
+                    cfg,
+                    mut cat,
+                ) is .Some((place_st, single_slab)) {
+                    let item_id: str = cat.block_id_for_item(snap.item_hash) ?? ""
+                    // Place then deduct; force-restore prev_st if deduction fails (exact upstream + atomic).
+                    marrow.WorldWrite.set_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z, place_st)
+                    let (unfilled, d): (u32, bool) = take_player_items(
+                        pctx.player_id,
+                        pctx.creative,
+                        snap.item_hash,
+                        item_id,
+                        1u32,
+                        mut meta,
+                    )
+                    if d {
+                        meta_dirty = true
+                    }
+                    if unfilled == 0u32 {
+                        let rec: Snapshot = snap
+                        rec.state_id = place_st
+                        rec.block_hash = cat.base_hash(place_st)
+                        rec.prev_state_id = prev_st
+                        rec.paid = !pctx.creative
+                        rec.is_single_slab = single_slab
+                        executed.push(rec)
+                        if damageable {
+                            dur_cost += 1u32
+                        }
+                    } else {
+                        marrow.WorldWrite.set_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z, prev_st)
+                    }
+                }
+            }
+        }
+        i += 1u64
+    }
+    JobOutcome {
+        executed: move executed,
+        durability_cost: dur_cost,
+        meta_dirty: meta_dirty,
+    }
+}
+
+priv fn wnd_supplier_add(
+    mut sup: WandSupplier,
+    pctx: PlayerCtx,
+    item_hash: u64,
+    cat: BlockCatalog,
+    meta: component.ComponentInternTable,
+) needs { marrow.WorldRead } {
+    let item_id: str = cat.block_id_for_item(item_hash) ?? ""
+    let cnt: u32 = count_player_item(pctx.player_id, pctx.creative, item_hash, item_id, meta)
+    if cnt > 0u32 {
+        sup.counts.insert(item_hash, cnt)
+        sup.pool.add(item_hash)
+    }
+}
+
+priv fn wnd_supplier_next_snapshot(
+    mut sup: WandSupplier,
+    pctx: PlayerCtx,
+    hit: HitInfo,
+    pos: BlockPos,
+    supporting_state_id: u32,
+    opts: WandOptions,
+    cfg: ServerConfig,
+    mut cat: BlockCatalog,
+) -> Option<Snapshot> needs { marrow.WorldRead } {
+    if !is_position_placeable(pctx, pos, opts.replace, cfg, mut cat) {
+        return .None
+    }
+    let prev_st: u32 = marrow.WorldRead.get_block(pctx.dim, pos.x, pos.y, pos.z)
+    let target_mode: bool = supporting_state_id != 0u32 && opts.direction == .Target
+    sup.pool.reset()
+    loop {
+        let .Some(item_hash) = sup.pool.draw() else { return .None }
+        let cnt: u32 = sup.counts.lookup(item_hash) ?? 0u32
+        if cnt == 0u32 {
+            continue
+        }
+        if resolve_place_blockstate(pctx, hit, pos, item_hash, supporting_state_id, target_mode, cfg, mut cat) is .Some((st_id, single_slab)) {
+            let ncnt: u32 = if pctx.creative { cnt } else { cnt - 1u32 }
+            sup.counts.insert(item_hash, ncnt)
+            if ncnt == 0u32 {
+                sup.pool.remove(item_hash)
+            }
+            return .Some(Snapshot {
+                is_destroy: false,
+                pos: pos,
+                state_id: st_id,
+                block_hash: cat.base_hash(st_id),
+                prev_state_id: prev_st,
+                item_hash: item_hash,
+                supporting_state_id: supporting_state_id,
+                target_mode: target_mode,
+                paid: false,
+                is_single_slab: single_slab,
+            })
+        }
+    }
+}
+
+priv fn wnd_take_slot(
+    player_id: u32,
+    slot: u16,
+    container_only: bool,
+    item_hash: u64,
+    item_id: str,
+    need: u32,
+    mut meta: component.ComponentInternTable,
+) -> (u32, bool) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if need == 0u32 {
+        return (0u32, false)
+    }
+    let st: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, slot)
+    if marrow.stack_handle_is_empty(st) || st.amount <= 0i64 {
+        return (need, false)
+    }
+    if !container_only {
+        if !stack_equals_plain(st, item_hash) {
+            return (need, false)
+        }
+        let avail: u32 = if st.amount > need.to_i64() { need } else { st.amount.to_u32() }
+        let left: i64 = st.amount - avail.to_i64()
+        let next: marrow.StackHandle = if left <= 0i64 {
+            marrow.stack_handle_empty()
+        } else {
+            marrow.StackHandle { key: st.key, amount: left, aux_val: 0u64 }
+        }
+        if marrow.WorldWrite.set_player_slot(player_id, slot, next) {
+            return (need - avail, false)
+        }
+        return (need, false)
+    }
+    if st.amount != 1i64 || item_id.is_empty() {
+        return (need, false)
+    }
+    let mid: u32 = stack_meta_id(st)
+    if mid == 0u32 || mid == 0xFFFF_FFFFu32 {
+        return (need, false)
+    }
+    let .Some((_h, raw)) = meta.lookup_owned(mid) else { return (need, false) }
+    let res: ContainerExtractResult = container_extract_from_mcp1(st.key.bits, st.amount, raw.view_of(), item_id, need)
+    let .Some(updated) = res.updated_mcp1 else { return (need, false) }
+    let new_mid: u32 = if component.is_empty_canonical_patch(updated.view_of()) {
+        component.META_ID_EMPTY
+    } else {
+        if updated.len() > marrow.CMD_COMPONENT_INTERN_MAX_BYTES {
+            return (need, false)
+        }
+        let .Some(id) = meta.intern_canonical(updated.view_of()) else { return (need, false) }
+        if !marrow.WorldWrite.component_intern(id, updated.view_of()) {
+            return (need, false)
+        }
+        id
+    }
+    let next_st: marrow.StackHandle = marrow.StackHandle {
+        key: st.key,
+        amount: 1i64,
+        aux_val: new_mid.to_u64(),
+    }
+    if marrow.WorldWrite.set_player_slot(player_id, slot, next_st) {
+        (res.remaining, new_mid != component.META_ID_EMPTY)
+    } else {
+        (need, false)
+    }
+}
+
+priv fn wnd_take_range(
+    player_id: u32,
+    start: u16,
+    end_excl: u16,
+    include_offhand: bool,
+    container_only: bool,
+    item_hash: u64,
+    item_id: str,
+    need: u32,
+    mut meta: component.ComponentInternTable,
+) -> (u32, bool) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let rem: u32 = need
+    let dirty: bool = false
+    let s: u16 = start
+    while s < end_excl && rem > 0u32 {
+        let (r, d): (u32, bool) = wnd_take_slot(player_id, s, container_only, item_hash, item_id, rem, mut meta)
+        rem = r
+        dirty = dirty || d
+        s += 1u16
+    }
+    if include_offhand && rem > 0u32 {
+        let (r, d): (u32, bool) = wnd_take_slot(player_id, SLOT_OFFHAND, container_only, item_hash, item_id, rem, mut meta)
+        rem = r
+        dirty = dirty || d
+    }
+    (rem, dirty)
+}
+
+priv fn wnd_face_allowed_by_lock(face: u8, opts: WandOptions) -> bool {
+    if face == FACE_UP || face == FACE_DOWN {
+        opts.test_lock(.NorthSouth) || opts.test_lock(.EastWest)
+    } else if face <= FACE_EAST {
+        opts.test_lock(.Horizontal) || opts.test_lock(.Vertical)
+    } else {
+        false
+    }
+}
+
+priv fn wnd_push_plane_neighbors(mut q: Vec<BlockPos>, p: BlockPos, face: u8, opts: WandOptions) {
+    if face == FACE_DOWN || face == FACE_UP {
+        let ns: bool = opts.test_lock(.NorthSouth)
+        let ew: bool = opts.test_lock(.EastWest)
+        if ns {
+            q.push(pos_add(p, 0i32, 0i32, -1i32))
+            q.push(pos_add(p, 0i32, 0i32, 1i32))
+        }
+        if ew {
+            q.push(pos_add(p, 1i32, 0i32, 0i32))
+            q.push(pos_add(p, -1i32, 0i32, 0i32))
+        }
+        if ns && ew {
+            q.push(pos_add(p, 1i32, 0i32, -1i32))
+            q.push(pos_add(p, -1i32, 0i32, -1i32))
+            q.push(pos_add(p, 1i32, 0i32, 1i32))
+            q.push(pos_add(p, -1i32, 0i32, 1i32))
+        }
+    } else if face == FACE_NORTH || face == FACE_SOUTH {
+        let hz: bool = opts.test_lock(.Horizontal)
+        let vt: bool = opts.test_lock(.Vertical)
+        if hz {
+            q.push(pos_add(p, 1i32, 0i32, 0i32))
+            q.push(pos_add(p, -1i32, 0i32, 0i32))
+        }
+        if vt {
+            q.push(pos_add(p, 0i32, 1i32, 0i32))
+            q.push(pos_add(p, 0i32, -1i32, 0i32))
+        }
+        if hz && vt {
+            q.push(pos_add(p, 1i32, 1i32, 0i32))
+            q.push(pos_add(p, -1i32, 1i32, 0i32))
+            q.push(pos_add(p, 1i32, -1i32, 0i32))
+            q.push(pos_add(p, -1i32, -1i32, 0i32))
+        }
+    } else if face == FACE_EAST || face == FACE_WEST {
+        let hz: bool = opts.test_lock(.Horizontal)
+        let vt: bool = opts.test_lock(.Vertical)
+        if hz {
+            q.push(pos_add(p, 0i32, 0i32, -1i32))
+            q.push(pos_add(p, 0i32, 0i32, 1i32))
+        }
+        if vt {
+            q.push(pos_add(p, 0i32, 1i32, 0i32))
+            q.push(pos_add(p, 0i32, -1i32, 0i32))
+        }
+        if hz && vt {
+            q.push(pos_add(p, 0i32, 1i32, -1i32))
+            q.push(pos_add(p, 0i32, 1i32, 1i32))
+            q.push(pos_add(p, 0i32, -1i32, -1i32))
+            q.push(pos_add(p, 0i32, -1i32, 1i32))
+        }
+    }
+}
+
+priv fn wnd_aabb_intersects(
+    a_min: marrow.Vec3d,
+    a_max: marrow.Vec3d,
+    b_min: marrow.Vec3d,
+    b_max: marrow.Vec3d,
+) -> bool {
+    a_min.x < b_max.x && a_max.x > b_min.x
+        && a_min.y < b_max.y && a_max.y > b_min.y
+        && a_min.z < b_max.z && a_max.z > b_min.z
+}
+
+priv fn wnd_is_spectator(player_id: u32) -> bool needs { marrow.WorldRead } {
+    match marrow.WorldRead.player_vitals(player_id) {
+        .Some(v) => v.game_mode == marrow.GAME_MODE_SPECTATOR,
+        .None => false,
+    }
+}
+
+priv fn wnd_clamp_f64_i32(v: f64) -> i32 {
+    if !std.f64.is_finite(v) {
+        0i32
+    } else if v <= -2_147_483_648.0f64 {
+        -2_147_483_647i32
+    } else if v >= 2_147_483_647.0f64 {
+        2_147_483_647i32
+    } else {
+        v.to_i32()
+    }
+}

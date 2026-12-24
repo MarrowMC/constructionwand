@@ -1,0 +1,377 @@
+namespace constructionwand
+
+// Declarative content definitions, item identifiers, wand tiers, and wand cores
+// for the unofficial Marrow port of Construction Wand.
+
+/// Canonical mod ID and Minecraft resource namespace.
+pub const MOD_ID: str = "constructionwand"
+
+/// Creative tab path used while vanilla tab appending awaits core support.
+pub const TAB_MAIN: str = "main"
+
+/// Localization key for the `constructionwand:main` creative tab.
+pub const TAB_MAIN_TITLE: str = "itemGroup.constructionwand.main"
+
+/// Keybind registry path for the wand option key (`OPTKEY`).
+pub const KEYBIND_OPT_KEY: str = "opt_key"
+
+/// Localization key for the Construction Wand keybind category.
+pub const KEYBIND_CATEGORY: str = "key.categories.constructionwand"
+
+/// Default GLFW key code for `OPTKEY` (Left Control, matching upstream `ConfigClient`).
+pub const DEFAULT_OPT_KEY: u32 = 341u32
+
+/// Registry path for the Stone Wand.
+pub const ITEM_STONE_WAND: str = "stone_wand"
+
+/// Registry path for the Iron Wand.
+pub const ITEM_IRON_WAND: str = "iron_wand"
+
+/// Registry path for the Diamond Wand.
+pub const ITEM_DIAMOND_WAND: str = "diamond_wand"
+
+/// Registry path for the Infinity Wand.
+pub const ITEM_INFINITY_WAND: str = "infinity_wand"
+
+/// Registry path for the Angel Wand Core.
+pub const ITEM_CORE_ANGEL: str = "core_angel"
+
+/// Registry path for the Destruction Wand Core.
+pub const ITEM_CORE_DESTRUCTION: str = "core_destruction"
+
+/// Default durability for the Stone Wand (`Tiers.STONE.getUses()`).
+pub const DURABILITY_STONE: u32 = 131u32
+
+/// Default durability for the Iron Wand (`Tiers.IRON.getUses()`).
+pub const DURABILITY_IRON: u32 = 250u32
+
+/// Default durability for the Diamond Wand (`Tiers.DIAMOND.getUses()`).
+pub const DURABILITY_DIAMOND: u32 = 1561u32
+
+/// Overlay tint RGB for the Angel Core (`0xE9B115`).
+pub const COLOR_CORE_ANGEL: i32 = 0x00E9_B115i32
+
+/// Overlay tint RGB for the Destruction Core (`0xFF0000`).
+pub const COLOR_CORE_DESTRUCTION: i32 = 0x00FF_0000i32
+
+/// Sentinel overlay tint for the default Construction Core (no overlay).
+pub const COLOR_CORE_NONE: i32 = -1i32
+
+/// Local client screen ID registered for `ScreenWand`.
+pub const SCREEN_ID_WAND: u16 = 0x4357u16
+
+/// Player inventory offhand slot index in Marrow's 42-slot mirror.
+pub const SLOT_OFFHAND: u16 = 40u16
+
+/// Number of hotbar slots (`0..9`).
+pub const HOTBAR_COUNT: u16 = 9u16
+
+/// First main-inventory slot index (`9..36`).
+pub const MAIN_INV_START: u16 = 9u16
+
+/// Exclusive end of main-inventory slots (`36`).
+pub const MAIN_INV_END: u16 = 36u16
+
+/// Custom crafting recipe ID for `RecipeWandUpgrade`.
+pub const RECIPE_WAND_UPGRADE: str = "constructionwand:dynamic/wand_upgrade"
+
+/// Canonical `XXH64` sound ID for `UndoHistory` (`SoundEvents.CHORUS_FRUIT_TELEPORT`).
+pub const SOUND_UNDO_ID: str = "minecraft:item.chorus_fruit.teleport"
+
+/// The four Construction Wand item tiers.
+@derive(Copy, Eq)
+pub enum WandTier {
+    /// Stone tier (131 durability, 9 blocks, not upgradeable by default).
+    Stone
+    /// Iron tier (250 durability, 27 blocks, upgradeable).
+    Iron
+    /// Diamond tier (1561 durability, 128 blocks, upgradeable).
+    Diamond
+    /// Infinity tier (unbreakable, fireproof, 1024 blocks / 2048 Creative, upgradeable).
+    Infinity
+}
+
+/// The three wand cores supported by Construction Wand.
+@derive(Copy, Eq)
+pub enum CoreKind {
+    /// Built-in default Construction Core (`constructionwand:default`).
+    Default
+    /// Angel Core (`constructionwand:core_angel`).
+    Angel
+    /// Destruction Core (`constructionwand:core_destruction`).
+    Destruction
+}
+
+/// Computes the canonical `XXH64(full_id, 0)` hash for a namespaced identifier.
+pub fn id_hash_str(full_id: str) -> u64 {
+    std.hash.xxh64(full_id, 0u64)
+}
+
+/// Returns the canonical `XXH64` item hash for `constructionwand:stone_wand`.
+pub fn stone_wand_hash() -> u64 {
+    content.id_hash(MOD_ID, ITEM_STONE_WAND)
+}
+
+/// Returns the canonical `XXH64` item hash for `constructionwand:iron_wand`.
+pub fn iron_wand_hash() -> u64 {
+    content.id_hash(MOD_ID, ITEM_IRON_WAND)
+}
+
+/// Returns the canonical `XXH64` item hash for `constructionwand:diamond_wand`.
+pub fn diamond_wand_hash() -> u64 {
+    content.id_hash(MOD_ID, ITEM_DIAMOND_WAND)
+}
+
+/// Returns the canonical `XXH64` item hash for `constructionwand:infinity_wand`.
+pub fn infinity_wand_hash() -> u64 {
+    content.id_hash(MOD_ID, ITEM_INFINITY_WAND)
+}
+
+/// Returns the canonical `XXH64` item hash for `constructionwand:core_angel`.
+pub fn core_angel_hash() -> u64 {
+    content.id_hash(MOD_ID, ITEM_CORE_ANGEL)
+}
+
+/// Returns the canonical `XXH64` item hash for `constructionwand:core_destruction`.
+pub fn core_destruction_hash() -> u64 {
+    content.id_hash(MOD_ID, ITEM_CORE_DESTRUCTION)
+}
+
+/// Returns the canonical `XXH64` hash for `minecraft:air`.
+pub fn air_hash() -> u64 {
+    id_hash_str("minecraft:air")
+}
+
+/// Returns the canonical `XXH64` item hash for `tier`.
+pub fn wand_tier_hash(tier: WandTier) -> u64 {
+    match tier {
+        .Stone => stone_wand_hash(),
+        .Iron => iron_wand_hash(),
+        .Diamond => diamond_wand_hash(),
+        .Infinity => infinity_wand_hash(),
+    }
+}
+
+/// Returns the `WandTier` matching `item_hash`, or `.None` if not a wand.
+pub fn wand_tier_of(item_hash: u64) -> Option<WandTier> {
+    if item_hash == 0u64 {
+        return .None
+    }
+    if item_hash == stone_wand_hash() {
+        return .Some(.Stone)
+    }
+    if item_hash == iron_wand_hash() {
+        return .Some(.Iron)
+    }
+    if item_hash == diamond_wand_hash() {
+        return .Some(.Diamond)
+    }
+    if item_hash == infinity_wand_hash() {
+        return .Some(.Infinity)
+    }
+    .None
+}
+
+/// Returns `true` when `item_hash` identifies one of the four wands.
+pub fn is_wand_hash(item_hash: u64) -> bool {
+    wand_tier_of(item_hash).is_some()
+}
+
+/// Returns the item translation key for `tier`.
+pub fn wand_tier_lang_key(tier: WandTier) -> str {
+    match tier {
+        .Stone => "item.constructionwand.stone_wand",
+        .Iron => "item.constructionwand.iron_wand",
+        .Diamond => "item.constructionwand.diamond_wand",
+        .Infinity => "item.constructionwand.infinity_wand",
+    }
+}
+
+/// Returns the English fallback display name for `tier`.
+pub fn wand_tier_fallback_name(tier: WandTier) -> str {
+    match tier {
+        .Stone => "Stone Wand",
+        .Iron => "Iron Wand",
+        .Diamond => "Diamond Wand",
+        .Infinity => "Infinity Wand",
+    }
+}
+
+/// Returns the installable `CoreKind` for an upgrade core item hash, or `.None`.
+pub fn core_kind_of_item(item_hash: u64) -> Option<CoreKind> {
+    if item_hash == core_angel_hash() {
+        return .Some(.Angel)
+    }
+    if item_hash == core_destruction_hash() {
+        return .Some(.Destruction)
+    }
+    .None
+}
+
+/// Returns the upstream registry name string for `core`.
+pub fn core_registry_name(core: CoreKind) -> str {
+    match core {
+        .Default => "constructionwand:default",
+        .Angel => "constructionwand:core_angel",
+        .Destruction => "constructionwand:core_destruction",
+    }
+}
+
+/// Parses an upstream core registry name string into a `CoreKind`.
+pub fn core_from_registry_name(name: str) -> Option<CoreKind> {
+    if name == "constructionwand:default" {
+        return .Some(.Default)
+    }
+    if name == "constructionwand:core_angel" {
+        return .Some(.Angel)
+    }
+    if name == "constructionwand:core_destruction" {
+        return .Some(.Destruction)
+    }
+    .None
+}
+
+/// Returns the `minecraft:custom_model_data` string selector for `core`, or `""` for default.
+pub fn core_model_tag(core: CoreKind) -> str {
+    match core {
+        .Default => "",
+        .Angel => "core_angel",
+        .Destruction => "core_destruction",
+    }
+}
+
+/// Returns the upstream `IWandCore.getColor()` RGB tint, or `-1` for default.
+pub fn core_color(core: CoreKind) -> i32 {
+    match core {
+        .Default => COLOR_CORE_NONE,
+        .Angel => COLOR_CORE_ANGEL,
+        .Destruction => COLOR_CORE_DESTRUCTION,
+    }
+}
+
+/// Encodes `core` as a compact `u8` discriminant (`0..=2`).
+pub fn core_to_u8(core: CoreKind) -> u8 {
+    match core {
+        .Default => 0u8,
+        .Angel => 1u8,
+        .Destruction => 2u8,
+    }
+}
+
+/// Decodes a `u8` discriminant (`0..=2`) into a `CoreKind`.
+pub fn core_from_u8(raw: u8) -> Option<CoreKind> {
+    match raw {
+        0u8 => .Some(.Default),
+        1u8 => .Some(.Angel),
+        2u8 => .Some(.Destruction),
+        _ => .None,
+    }
+}
+
+priv fn def_make_item(durability: u32, category: u8, flags: u32) -> content.ItemDef {
+    content.ItemDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        max_stack: 1u16,
+        durability: durability,
+        rarity: content.RARITY_COMMON,
+        category: category,
+        attack_dmg: 0.0f32,
+        attack_speed: 0.0f32,
+        mining_speed: 1.0f32,
+        harvest_tier: 0u8,
+        // Upstream ItemWandBasic extends Item (not TieredItem): enchantability 0;
+        // Unbreaking, Mending, and Vanishing apply via #minecraft:enchantable/durability on anvils.
+        enchantability: 0u16,
+        armor_slot: content.ARMOR_NONE,
+        armor_pts: 0.0f32,
+        toughness: 0.0f32,
+        knockback_res: 0.0f32,
+        energy_cap: 0u64,
+        nutrition: 0u16,
+        saturation: 0.0f32,
+        flags: flags,
+        block_id: 0u32,
+        model_id: 0u32,
+        tab_id: content.CREATIVE_TAB_UNASSIGNED,
+    }
+}
+
+/// Registers all 6 Construction Wand items, the creative tab (linked by `id_hash`),
+/// and the `opt_key` keybind definition into `pack`.
+pub fn register_content(mut pack: content.ContentPackBuilder) {
+    let tab_def: content.CreativeTabDef = content.CreativeTabDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        title_off: 0u32,
+        title_len: 0u32,
+        icon_item_id: content.CREATIVE_TAB_ICON_NONE,
+        sort_order: 0u16,
+        flags: 0u16,
+    }
+    pack.add_creative_tab_with_icon(
+        MOD_ID,
+        TAB_MAIN,
+        TAB_MAIN_TITLE,
+        tab_def,
+        MOD_ID,
+        ITEM_DIAMOND_WAND,
+    )
+
+    pack.add_item_in_tab(
+        MOD_ID,
+        ITEM_STONE_WAND,
+        def_make_item(DURABILITY_STONE, content.ITEM_TOOL, 0u32),
+        MOD_ID,
+        TAB_MAIN,
+    )
+    pack.add_item_in_tab(
+        MOD_ID,
+        ITEM_IRON_WAND,
+        def_make_item(DURABILITY_IRON, content.ITEM_TOOL, 0u32),
+        MOD_ID,
+        TAB_MAIN,
+    )
+    pack.add_item_in_tab(
+        MOD_ID,
+        ITEM_DIAMOND_WAND,
+        def_make_item(DURABILITY_DIAMOND, content.ITEM_TOOL, 0u32),
+        MOD_ID,
+        TAB_MAIN,
+    )
+    pack.add_item_in_tab(
+        MOD_ID,
+        ITEM_INFINITY_WAND,
+        def_make_item(0u32, content.ITEM_TOOL, content.ITEM_FIREPROOF),
+        MOD_ID,
+        TAB_MAIN,
+    )
+    pack.add_item_in_tab(
+        MOD_ID,
+        ITEM_CORE_ANGEL,
+        def_make_item(0u32, content.ITEM_UPGRADE, 0u32),
+        MOD_ID,
+        TAB_MAIN,
+    )
+    pack.add_item_in_tab(
+        MOD_ID,
+        ITEM_CORE_DESTRUCTION,
+        def_make_item(0u32, content.ITEM_UPGRADE, 0u32),
+        MOD_ID,
+        TAB_MAIN,
+    )
+
+    let kb_def: content.KeybindDef = content.KeybindDef {
+        id_hash: 0u64,
+        name_off: 0u32,
+        name_len: 0u32,
+        category_off: 0u32,
+        category_len: 0u32,
+        default_key: DEFAULT_OPT_KEY.to_u16(),
+        mod_mask: 0u16,
+        context: content.KEYCTX_INGAME,
+    }
+    pack.add_keybind(MOD_ID, KEYBIND_OPT_KEY, KEYBIND_CATEGORY, kb_def)
+}

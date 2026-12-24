@@ -1,0 +1,219 @@
+namespace constructionwand
+
+// Framed packet codecs for channel `constructionwand:main` (protocol version 1),
+// matching upstream `ModMessages`, `PacketUndoBlocks`, `PacketQueryUndo`, and
+// `PacketWandOption`, with strict fail-closed bounds and per-player rate limiting.
+
+/// Canonical network channel name matching upstream `ModMessages`.
+pub const NET_CHANNEL_NAME: str = "constructionwand:main"
+
+/// Wire protocol version.
+pub const NET_PROTOCOL_VERSION: u8 = 1u8
+
+/// S2C packet ID: `PacketUndoBlocks`.
+pub const PKT_UNDO_BLOCKS: u8 = 0u8
+
+/// C2S packet ID: `PacketQueryUndo`.
+pub const PKT_QUERY_UNDO: u8 = 1u8
+
+/// C2S packet ID: `PacketWandOption`.
+pub const PKT_WAND_OPTION: u8 = 2u8
+
+/// Maximum UTF-8 byte length for `PacketWandOption` key or value (matches upstream `readUtf(100)`).
+pub const MAX_OPTION_STR_BYTES: u64 = 100u64
+
+/// Maximum block positions carried in one `PacketUndoBlocks` message.
+pub const MAX_UNDO_PACKET_BLOCKS: u32 = MAX_JOB_BLOCKS_CAP
+
+/// Maximum encoded `PacketUndoBlocks` byte length (`6 + 4096 * 12 = 49,158` B).
+pub const MAX_UNDO_PACKET_BYTES: u64 = 6u64 + 4096u64 * 12u64
+
+/// Maximum C2S packet byte length (`2 + 1 + 100 + 1 + 100 + 1 = 205` B).
+pub const MAX_C2S_PACKET_BYTES: u64 = 256u64
+
+/// Maximum C2S packets accepted per player per 20-tick (1 second) window.
+pub const C2S_RATE_LIMIT_PER_SEC: u32 = 40u32
+
+/// Integer 3D block coordinate.
+@derive(Copy, Eq, Hash)
+pub struct BlockPos {
+    /// Block X coordinate.
+    pub x: i32
+    /// Block Y coordinate.
+    pub y: i32
+    /// Block Z coordinate.
+    pub z: i32
+}
+
+/// Decoded client-to-server packet on `constructionwand:main`.
+pub enum C2sPacket {
+    /// `PacketQueryUndo(undo_pressed)`.
+    QueryUndo {
+        /// Whether the client currently holds `OPTKEY`.
+        pub undo_pressed: bool
+    }
+    /// `PacketWandOption(key, value, notify)`.
+    WandOption {
+        /// Option key string (`<= 100` UTF-8 bytes).
+        pub key: str
+        /// Option value string (`<= 100` UTF-8 bytes).
+        pub value: str
+        /// Whether the server should send an actionbar notification.
+        pub notify: bool
+    }
+}
+
+/// Per-player sliding-window C2S packet rate limiter.
+@derive(Copy, Eq)
+pub struct RateBucket {
+    /// Server tick when the current 20-tick window started.
+    pub window_start: u64
+    /// Packets accepted in the current window.
+    pub count: u32
+}
+
+/// Returns the canonical `XXH64` channel hash for `constructionwand:main`.
+pub fn net_channel_hash() -> u64 {
+    marrow.channel_hash(NET_CHANNEL_NAME)
+}
+
+/// Checks and increments `bucket` for `now_tick`; returns `false` when rate-limited.
+pub fn rate_allow(mut bucket: RateBucket, now_tick: u64) -> bool {
+    if now_tick < bucket.window_start || now_tick - bucket.window_start >= 20u64 {
+        bucket.window_start = now_tick
+        bucket.count = 1u32
+        return true
+    }
+    if bucket.count >= C2S_RATE_LIMIT_PER_SEC {
+        return false
+    }
+    bucket.count += 1u32
+    true
+}
+
+/// Encodes a C2S `PacketQueryUndo` (exact 3 bytes).
+pub fn encode_query_undo(undo_pressed: bool) -> [u8; 3] {
+    [
+        NET_PROTOCOL_VERSION,
+        PKT_QUERY_UNDO,
+        if undo_pressed { 1u8 } else { 0u8 },
+    ]
+}
+
+/// Encodes a C2S `PacketWandOption`, or `.None` if `key` or `value` exceeds 100 bytes.
+pub fn encode_wand_option(key: str, value: str, notify: bool) -> Option<Vec<u8>> {
+    if key.is_empty() || value.is_empty() || key.len() > MAX_OPTION_STR_BYTES || value.len() > MAX_OPTION_STR_BYTES {
+        return .None
+    }
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(5u64 + key.len() + value.len())
+    b.push_byte(NET_PROTOCOL_VERSION)
+    b.push_byte(PKT_WAND_OPTION)
+    b.push_byte(key.len().to_u8())
+    b.push_str(key)
+    b.push_byte(value.len().to_u8())
+    b.push_str(value)
+    b.push_byte(if notify { 1u8 } else { 0u8 })
+    .Some(std.bytes.Bytes.into_vec(move b))
+}
+
+/// Strictly decodes a C2S packet, rejecting wrong version, unknown ID, trailing/truncated
+/// bytes, non-boolean flags, oversized strings, or invalid UTF-8.
+pub fn decode_c2s_packet(raw: [u8]) -> Option<C2sPacket> {
+    if raw.len() < 3u64 || raw.len() > MAX_C2S_PACKET_BYTES {
+        return .None
+    }
+    if raw[0u64] != NET_PROTOCOL_VERSION {
+        return .None
+    }
+    let id: u8 = raw[1u64]
+    if id == PKT_QUERY_UNDO {
+        if raw.len() != 3u64 {
+            return .None
+        }
+        let flag: u8 = raw[2u64]
+        if flag > 1u8 {
+            return .None
+        }
+        return .Some(.QueryUndo { undo_pressed: flag == 1u8 })
+    }
+    if id == PKT_WAND_OPTION {
+        let klen: u64 = raw[2u64].to_u64()
+        if klen == 0u64 || klen > MAX_OPTION_STR_BYTES {
+            return .None
+        }
+        if raw.len() < 3u64 + klen + 2u64 {
+            return .None
+        }
+        let vlen_off: u64 = 3u64 + klen
+        let vlen: u64 = raw[vlen_off].to_u64()
+        if vlen == 0u64 || vlen > MAX_OPTION_STR_BYTES {
+            return .None
+        }
+        let expected: u64 = vlen_off + 1u64 + vlen + 1u64
+        if raw.len() != expected {
+            return .None
+        }
+        let notify_b: u8 = raw[expected - 1u64]
+        if notify_b > 1u8 {
+            return .None
+        }
+        let key: str = std.text.from_utf8_slice(raw[3u64..vlen_off]) catch { _ => return .None }
+        let val: str = std.text.from_utf8_slice(raw[vlen_off + 1u64..expected - 1u64]) catch { _ => return .None }
+        return .Some(.WandOption { key: move key, value: move val, notify: notify_b == 1u8 })
+    }
+    .None
+}
+
+/// Encodes an S2C `PacketUndoBlocks` (clamped to `MAX_UNDO_PACKET_BLOCKS`).
+pub fn encode_undo_blocks(positions: [BlockPos]) -> Vec<u8> {
+    let n: u64 = if positions.len() > MAX_UNDO_PACKET_BLOCKS.to_u64() {
+        MAX_UNDO_PACKET_BLOCKS.to_u64()
+    } else {
+        positions.len()
+    }
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(6u64 + n * 12u64)
+    b.push_byte(NET_PROTOCOL_VERSION)
+    b.push_byte(PKT_UNDO_BLOCKS)
+    b.push_u32_le(n.to_u32())
+    let i: u64 = 0u64
+    while i < n {
+        let p: BlockPos = positions[i]
+        let tmp: [u8; 12] = [0u8; 12]
+        wire.put_i32_le(mut tmp, 0u64, p.x)
+        wire.put_i32_le(mut tmp, 4u64, p.y)
+        wire.put_i32_le(mut tmp, 8u64, p.z)
+        b.push_bytes(tmp)
+        i += 1u64
+    }
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Strictly decodes an S2C `PacketUndoBlocks`, failing closed on malformed or oversized payloads.
+pub fn decode_undo_blocks(raw: [u8]) -> Option<Vec<BlockPos>> {
+    if raw.len() < 6u64 || raw.len() > MAX_UNDO_PACKET_BYTES {
+        return .None
+    }
+    if raw[0u64] != NET_PROTOCOL_VERSION || raw[1u64] != PKT_UNDO_BLOCKS {
+        return .None
+    }
+    let count: u32 = wire.get_u32_le(raw, 2u64)
+    if count > MAX_UNDO_PACKET_BLOCKS {
+        return .None
+    }
+    let expected: u64 = 6u64 + count.to_u64() * 12u64
+    if raw.len() != expected {
+        return .None
+    }
+    let out: Vec<BlockPos> = Vec.with_capacity<BlockPos>(count.to_u64())
+    let i: u64 = 0u64
+    while i < count.to_u64() {
+        let off: u64 = 6u64 + i * 12u64
+        out.push(BlockPos {
+            x: wire.get_i32_le(raw, off),
+            y: wire.get_i32_le(raw, off + 4u64),
+            z: wire.get_i32_le(raw, off + 8u64),
+        })
+        i += 1u64
+    }
+    .Some(move out)
+}

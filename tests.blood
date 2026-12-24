@@ -1,0 +1,538 @@
+namespace constructionwand
+
+// Unit, codec, property, and zero-allocation budget tests for Construction Wand.
+
+priv fn t_make_shulker_mcp1(entries: [(i32, str, i32, bool)], custom_name: str) -> Vec<u8> {
+    let doc: nbt.NbtDoc = nbt.NbtDoc.new()
+    let root: u32 = doc.root
+    let list: u32 = doc.new_list(nbt.TAG_COMPOUND)
+    let i: u64 = 0u64
+    while i < entries.len() {
+        let (slot, id, cnt, has_comp): (i32, str, i32, bool) = entries[i]
+        let item: u32 = doc.new_compound()
+        if has_comp {
+            let comp: u32 = doc.new_compound()
+            let _ = doc.put_string(comp, "minecraft:custom_name", "Special")
+            let _ = doc.put_child(item, "components", comp)
+        }
+        let _ = doc.put_int(item, "count", cnt)
+        let _ = doc.put_string(item, "id", id)
+        let entry: u32 = doc.new_compound()
+        let _ = doc.put_child(entry, "item", item)
+        let _ = doc.put_int(entry, "slot", slot)
+        let _ = doc.list_push(list, entry)
+        i += 1u64
+    }
+    let _ = doc.put_child(root, "v", list)
+    let enc: Vec<u8> = nbt.encode_nbt(doc)
+    let list_raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    list_raw.push_byte(nbt.TAG_LIST)
+    list_raw.push_bytes(enc.view_of()[7u64..enc.len() - 1u64])
+    let patch: component.ComponentPatch = component.ComponentPatch.new()
+    patch.set_key(component.KEY_CONTAINER, list_raw.view_of())
+    if !custom_name.is_empty() {
+        patch.set_key(component.KEY_CUSTOM_NAME, custom_name)
+    }
+    component.encode_patch(patch)
+}
+
+priv fn t_make_bundle_mcp1(entries: [(str, i32)]) -> Vec<u8> {
+    let doc: nbt.NbtDoc = nbt.NbtDoc.new()
+    let root: u32 = doc.root
+    let list: u32 = doc.new_list(nbt.TAG_COMPOUND)
+    let i: u64 = 0u64
+    while i < entries.len() {
+        let (id, cnt): (str, i32) = entries[i]
+        let item: u32 = doc.new_compound()
+        let _ = doc.put_int(item, "count", cnt)
+        let _ = doc.put_string(item, "id", id)
+        let _ = doc.list_push(list, item)
+        i += 1u64
+    }
+    let _ = doc.put_child(root, "v", list)
+    let enc: Vec<u8> = nbt.encode_nbt(doc)
+    let list_raw: std.bytes.Bytes = std.bytes.Bytes.new()
+    list_raw.push_byte(nbt.TAG_LIST)
+    list_raw.push_bytes(enc.view_of()[7u64..enc.len() - 1u64])
+    let patch: component.ComponentPatch = component.ComponentPatch.new()
+    patch.set_key(KEY_BUNDLE_CONTENTS, list_raw.view_of())
+    component.encode_patch(patch)
+}
+
+@budget(max_heap_allocs: 0)
+priv fn t_fill_wireframe_zero_alloc(boxes: [PreviewBox], mut segs: Vec<marrow.BeamSegment>) {
+    fill_wireframe_segments(boxes, 1_000_000.5f64, 64.0f64, -500_000.25f64, PREVIEW_COLOR_DEFAULT_RGBA, PREVIEW_LINE_WIDTH_PX, mut segs)
+}
+
+test "content_pack_registers_all_items_tab_and_keybind" {
+    let b: content.ContentPackBuilder = content.ContentPackBuilder.new()
+    register_content(mut b)
+    let .Ok { value: raw } = content.ContentPackBuilder.finish_checked(move b) else {
+        assert false
+        return
+    }
+    assert content.verify_digest(raw.view_of()) is .Ok { .. }
+    assert content.count_of(raw.view_of(), content.TBL_BLOCK) == 0u32
+    assert content.count_of(raw.view_of(), content.TBL_ITEM) == 6u32
+    assert content.count_of(raw.view_of(), content.TBL_CREATIVE_TAB) == 1u32
+    assert content.count_of(raw.view_of(), content.TBL_KEYBIND) == 1u32
+
+    let .Some(stone) = content.find_item(raw.view_of(), stone_wand_hash()) else { assert false; return }
+    let .Some(iron) = content.find_item(raw.view_of(), iron_wand_hash()) else { assert false; return }
+    let .Some(diam) = content.find_item(raw.view_of(), diamond_wand_hash()) else { assert false; return }
+    let .Some(inf) = content.find_item(raw.view_of(), infinity_wand_hash()) else { assert false; return }
+    let .Some(angel) = content.find_item(raw.view_of(), core_angel_hash()) else { assert false; return }
+    let .Some(dest) = content.find_item(raw.view_of(), core_destruction_hash()) else { assert false; return }
+
+    assert stone.max_stack == 1u16 && stone.durability == 131u32 && (stone.flags & content.ITEM_FIREPROOF) == 0u32
+    assert iron.max_stack == 1u16 && iron.durability == 250u32
+    assert diam.max_stack == 1u16 && diam.durability == 1561u32
+    assert inf.max_stack == 1u16 && inf.durability == 0u32 && (inf.flags & content.ITEM_FIREPROOF) != 0u32
+    assert angel.max_stack == 1u16 && angel.durability == 0u32
+    assert dest.max_stack == 1u16 && dest.durability == 0u32
+
+    let .Some(tab) = content.find_creative_tab(raw.view_of(), content.id_hash(MOD_ID, TAB_MAIN)) else { assert false; return }
+    let .Some(diam_idx) = content.find_index(raw.view_of(), content.TBL_ITEM, diamond_wand_hash()) else { assert false; return }
+    assert tab.icon_item_id == diam_idx
+    assert stone.tab_id == 0u32 && inf.tab_id == 0u32 && angel.tab_id == 0u32 && dest.tab_id == 0u32
+
+    let .Some(kb) = content.find_keybind(raw.view_of(), content.id_hash(MOD_ID, KEYBIND_OPT_KEY)) else { assert false; return }
+    assert kb.default_key == 341u16
+}
+
+test "config_defaults_parsing_replacements_and_te_filter" {
+    let sc: ServerConfig = ServerConfig.default()
+    assert sc.stone == WandProps { durability: 131i32, limit: 9u32, angel: 0u32, destruction: 0u32, upgradeable: false }
+    assert sc.iron == WandProps { durability: 250i32, limit: 27u32, angel: 2u32, destruction: 9u32, upgradeable: true }
+    assert sc.diamond == WandProps { durability: 1561i32, limit: 128u32, angel: 8u32, destruction: 25u32, upgradeable: true }
+    assert sc.infinity == WandProps { durability: -1i32, limit: 1024u32, angel: 16u32, destruction: 81u32, upgradeable: true }
+    assert sc.limit_creative == 2048u32
+    assert sc.max_range == 100u32
+    assert sc.undo_history == 3u32
+    assert !sc.angel_falling
+    assert !sc.te_whitelist
+
+    let cc: ClientConfig = ClientConfig.default()
+    assert cc.opt_key == 341u32 && !cc.shift_opt_mode && cc.shift_opt_gui
+
+    assert parse_cfg_u32("0", 9u32, 1u32, 100u32) == 1u32
+    assert parse_cfg_u32("999", 9u32, 1u32, 100u32) == 100u32
+    assert parse_cfg_u32("99999999999999999999999999", 9u32, 1u32, 100u32) == 100u32
+    assert parse_cfg_u32("bogus", 9u32, 1u32, 100u32) == 9u32
+    assert parse_cfg_bool("true", false) && !parse_cfg_bool("no", true) && parse_cfg_bool("?", true)
+
+    let dirt: u64 = id_hash_str("minecraft:dirt")
+    let grass: u64 = id_hash_str("minecraft:grass_block")
+    let rooted: u64 = id_hash_str("minecraft:rooted_dirt")
+    let stone: u64 = id_hash_str("minecraft:stone")
+    assert sc.replacements.match_blocks(dirt, grass)
+    assert sc.replacements.match_blocks(grass, rooted)
+    assert !sc.replacements.match_blocks(dirt, stone)
+    assert !sc.replacements.match_blocks(dirt, air_hash())
+    let matches: Vec<u64> = Vec.new<u64>()
+    sc.replacements.collect_matching(dirt, mut matches)
+    assert matches.len() == 7u64
+
+    assert is_te_allowed(sc, false, "chiselsandbits:chiseled")
+    assert !is_te_allowed(sc, true, "chiselsandbits:chiseled")
+    assert is_te_allowed(sc, true, "minecraft:chest")
+    sc.te_whitelist = true
+    sc.te_list = parse_te_list("minecraft:chest, mymod")
+    assert is_te_allowed(sc, true, "minecraft:chest")
+    assert is_te_allowed(sc, true, "mymod:box")
+    assert !is_te_allowed(sc, true, "minecraft:furnace")
+    assert !is_te_allowed(sc, true, "")
+}
+
+test "wand_options_codec_mcp1_and_upgrade_recipe" {
+    let o: WandOptions = WandOptions.default()
+    assert o.is_default()
+    assert o.active_core() == .Default
+    assert !o.is_enabled(.Cores)
+    assert o.is_enabled(.Lock)
+    // Cannot spoof-select an uninstalled core.
+    assert !o.set_value_str(.Cores, "constructionwand:core_angel")
+    assert !o.set_value_str(.Lock, "diagonal")
+    assert !o.set_value_str(.Replace, "maybe")
+
+    // Lock cycling wraps both directions in upstream enum order.
+    o.next_option(.Lock, true)
+    assert o.lock == .Horizontal
+    o.next_option(.Lock, false)
+    assert o.lock == .NoLock
+    o.next_option(.Lock, false)
+    assert o.lock == .EastWest
+
+    // Core insertion order preserved, duplicates rejected.
+    assert o.add_core(.Destruction)
+    assert !o.add_core(.Destruction)
+    assert o.add_core(.Angel)
+    assert !o.add_core(.Default)
+    assert o.is_enabled(.Cores)
+    o.next_option(.Cores, true)
+    assert o.active_core() == .Destruction
+    o.next_option(.Cores, true)
+    assert o.active_core() == .Angel
+    o.next_option(.Cores, true)
+    assert o.active_core() == .Default
+    assert o.set_value_str(.Cores, "constructionwand:core_angel")
+    assert o.set_value_str(.Direction, "player")
+    assert o.set_value_str(.Replace, "no")
+    assert o.set_value_str(.Match, "any")
+    assert o.set_value_str(.Random, "yes")
+
+    // 10-byte wire round-trip and fail-closed rejection.
+    let raw: [u8; 10] = encode_wand_options_bytes(o)
+    assert decode_wand_options_bytes(raw) == .Some(o)
+    assert decode_wand_options_bytes(raw[0u64..9u64]).is_none()
+    let bad_ver: [u8; 10] = raw
+    bad_ver[0u64] = 2u8
+    assert decode_wand_options_bytes(bad_ver).is_none()
+    let bad_dup: [u8; 10] = raw
+    bad_dup[5u64] = bad_dup[4u64]
+    assert decode_wand_options_bytes(bad_dup).is_none()
+    let bad_flags: [u8; 10] = raw
+    bad_flags[9u64] = 0x04u8
+    assert decode_wand_options_bytes(bad_flags).is_none()
+    let bad_sel: [u8; 10] = raw
+    bad_sel[2u64] = 3u8
+    assert decode_wand_options_bytes(bad_sel).is_none()
+
+    // MCP1 preserves sibling components (damage, custom_name) and adds custom_model_data.
+    let base: component.ComponentPatch = component.ComponentPatch.new()
+    let dmg_p: Vec<u8> = component.encode_i32_payload(42i32)
+    base.set_key(component.KEY_DAMAGE, dmg_p.view_of())
+    base.set_key(component.KEY_CUSTOM_NAME, "Builder Stick")
+    let base_raw: Vec<u8> = component.encode_patch(base)
+    let .Some(wrapped) = write_wand_options_to_mcp1(base_raw.view_of(), o) else { assert false; return }
+    assert component.is_valid_canonical_patch(wrapped.view_of())
+    assert read_wand_options_from_mcp1(wrapped.view_of()) == o
+    let .Some(wp) = component.decode_patch(wrapped.view_of()) else { assert false; return }
+    assert wp.has_key(component.KEY_DAMAGE)
+    assert wp.has_key(component.KEY_CUSTOM_NAME)
+    assert wp.has_key(component.KEY_CUSTOM_MODEL_DATA)
+    assert wp.has_key(component.KEY_CUSTOM_DATA)
+
+    // Switching back to default core clears custom_model_data while keeping options & siblings.
+    let o_def_core: WandOptions = o
+    assert o_def_core.set_value_str(.Cores, "constructionwand:default")
+    let .Some(w2) = write_wand_options_to_mcp1(wrapped.view_of(), o_def_core) else { assert false; return }
+    let .Some(wp2) = component.decode_patch(w2.view_of()) else { assert false; return }
+    assert !wp2.has_key(component.KEY_CUSTOM_MODEL_DATA)
+    assert wp2.has_key(component.KEY_DAMAGE)
+
+    // Resetting all options on a clean wand yields empty canonical MCP1.
+    let .Some(empty_w) = write_wand_options_to_mcp1(component.empty_patch_bytes().view_of(), WandOptions.default()) else { assert false; return }
+    assert component.is_empty_canonical_patch(empty_w.view_of())
+
+    // RecipeWandUpgrade evaluator.
+    let cfg: ServerConfig = ServerConfig.default()
+    let meta: component.ComponentInternTable = component.ComponentInternTable.new_blood_range()
+    let .Some(dmg_mid) = meta.intern_canonical(base_raw.view_of()) else { assert false; return }
+    let iron_st: marrow.StackHandle = marrow.StackHandle {
+        key: resource.key_from_bits(iron_wand_hash()),
+        amount: 1i64,
+        aux_val: dmg_mid.to_u64(),
+    }
+    let angel_st: marrow.StackHandle = marrow.StackHandle {
+        key: resource.key_from_bits(core_angel_hash()),
+        amount: 1i64,
+        aux_val: 0u64,
+    }
+    let slots: Vec<marrow.StackHandle> = Vec.new<marrow.StackHandle>()
+    slots.push(iron_st)
+    slots.push(marrow.stack_handle_empty())
+    slots.push(marrow.stack_handle_empty())
+    slots.push(angel_st)
+    let inp: marrow.CraftInput = marrow.CraftInput {
+        recipe_hash: id_hash_str(RECIPE_WAND_UPGRADE),
+        width: 2u8,
+        height: 2u8,
+        slots: move slots,
+    }
+    let (out1, mid1): (marrow.CraftOutput, u32) = eval_wand_upgrade_recipe(inp, cfg, mut meta)
+    assert !marrow.stack_handle_is_empty(out1.result) && mid1 != 0u32
+    let .Some(r1_bytes) = meta.lookup_by_id(mid1) else { assert false; return }
+    let r1_opts: WandOptions = read_wand_options_from_mcp1(r1_bytes)
+    assert r1_opts.has_core(.Angel) && !r1_opts.has_core(.Destruction)
+    let .Some(r1_patch) = component.decode_patch(r1_bytes) else { assert false; return }
+    assert r1_patch.has_key(component.KEY_DAMAGE) && r1_patch.has_key(component.KEY_CUSTOM_NAME)
+
+    // Duplicate core rejected.
+    let dup_slots: Vec<marrow.StackHandle> = Vec.new<marrow.StackHandle>()
+    dup_slots.push(out1.result)
+    dup_slots.push(angel_st)
+    let (out_dup, _): (marrow.CraftOutput, u32) = eval_wand_upgrade_recipe(
+        marrow.CraftInput { recipe_hash: 0u64, width: 2u8, height: 1u8, slots: move dup_slots },
+        cfg,
+        mut meta,
+    )
+    assert marrow.stack_handle_is_empty(out_dup.result)
+
+    // Stone wand rejected by default, accepted when config enables upgradeable.
+    let stone_st: marrow.StackHandle = marrow.StackHandle {
+        key: resource.key_from_bits(stone_wand_hash()),
+        amount: 1i64,
+        aux_val: 0u64,
+    }
+    let st_slots: Vec<marrow.StackHandle> = Vec.new<marrow.StackHandle>()
+    st_slots.push(stone_st)
+    st_slots.push(angel_st)
+    let st_inp: marrow.CraftInput = marrow.CraftInput { recipe_hash: 0u64, width: 2u8, height: 1u8, slots: move st_slots }
+    let (out_st0, _): (marrow.CraftOutput, u32) = eval_wand_upgrade_recipe(st_inp, cfg, mut meta)
+    assert marrow.stack_handle_is_empty(out_st0.result)
+    cfg.stone.upgradeable = true
+    let (out_st1, _): (marrow.CraftOutput, u32) = eval_wand_upgrade_recipe(st_inp, cfg, mut meta)
+    assert !marrow.stack_handle_is_empty(out_st1.result)
+
+    // Unknown JVM meta_id fails closed so enchantments are never wiped.
+    let unk_slots: Vec<marrow.StackHandle> = Vec.new<marrow.StackHandle>()
+    unk_slots.push(marrow.StackHandle { key: resource.key_from_bits(iron_wand_hash()), amount: 1i64, aux_val: 777u64 })
+    unk_slots.push(angel_st)
+    let (out_unk, _): (marrow.CraftOutput, u32) = eval_wand_upgrade_recipe(
+        marrow.CraftInput { recipe_hash: 0u64, width: 2u8, height: 1u8, slots: move unk_slots },
+        cfg,
+        mut meta,
+    )
+    assert marrow.stack_handle_is_empty(out_unk.result)
+}
+
+test "containers_shulker_and_bundle_count_extract_and_preserve" {
+    let sh_hash: u64 = id_hash_str("minecraft:cyan_shulker_box")
+    let raw: Vec<u8> = t_make_shulker_mcp1([
+        (0i32, "minecraft:stone", 10i32, false),
+        (1i32, "minecraft:stone", 5i32, true), // renamed: MUST be ignored!
+        (2i32, "minecraft:oak_planks", 32i32, false),
+        (5i32, "minecraft:stone", 4i32, false),
+    ], "My Box")
+
+    assert container_count_in_mcp1(sh_hash, 1i64, raw.view_of(), "minecraft:stone") == 14u32
+    assert container_count_in_mcp1(sh_hash, 2i64, raw.view_of(), "minecraft:stone") == 0u32
+    assert container_count_in_mcp1(sh_hash, 1i64, raw.view_of(), "minecraft:oak_planks") == 32u32
+
+    let r1: ContainerExtractResult = container_extract_from_mcp1(sh_hash, 1i64, raw.view_of(), "minecraft:stone", 12u32)
+    assert r1.remaining == 0u32
+    let .Some(u1) = r1.updated_mcp1 else { assert false; return }
+    assert container_count_in_mcp1(sh_hash, 1i64, u1.view_of(), "minecraft:stone") == 2u32
+    assert container_count_in_mcp1(sh_hash, 1i64, u1.view_of(), "minecraft:oak_planks") == 32u32
+    let .Some(p1) = component.decode_patch(u1.view_of()) else { assert false; return }
+    assert p1.has_key(component.KEY_CUSTOM_NAME)
+
+    // Extract more than remaining: takes 2, leaves 3 unfilled, never touches renamed stone.
+    let r2: ContainerExtractResult = container_extract_from_mcp1(sh_hash, 1i64, u1.view_of(), "minecraft:stone", 5u32)
+    assert r2.remaining == 3u32
+    let .Some(u2) = r2.updated_mcp1 else { assert false; return }
+    assert container_count_in_mcp1(sh_hash, 1i64, u2.view_of(), "minecraft:stone") == 0u32
+    assert container_count_in_mcp1(sh_hash, 1i64, u2.view_of(), "minecraft:oak_planks") == 32u32
+
+    // Bundle (dyed variant) emptied cleanly.
+    let b_hash: u64 = id_hash_str("minecraft:red_bundle")
+    let braw: Vec<u8> = t_make_bundle_mcp1([("minecraft:cobblestone", 6i32)])
+    assert container_count_in_mcp1(b_hash, 1i64, braw.view_of(), "minecraft:cobblestone") == 6u32
+    let br: ContainerExtractResult = container_extract_from_mcp1(b_hash, 1i64, braw.view_of(), "minecraft:cobblestone", 6u32)
+    assert br.remaining == 0u32
+    let .Some(bu) = br.updated_mcp1 else { assert false; return }
+    assert component.is_empty_canonical_patch(bu.view_of())
+
+    // Malformed payload fails closed.
+    let junk: [u8; 4] = [0xDEu8, 0xADu8, 0xBEu8, 0xEFu8]
+    assert container_count_in_mcp1(sh_hash, 1i64, junk, "minecraft:stone") == 0u32
+    let rj: ContainerExtractResult = container_extract_from_mcp1(sh_hash, 1i64, junk, "minecraft:stone", 1u32)
+    assert rj.remaining == 1u32 && rj.updated_mcp1.is_none()
+}
+
+test "blockstate_target_copy_prevents_double_slab_dupe" {
+    let .Some(slab_t) = parse_block_state("minecraft:oak_slab[type=bottom,waterlogged=false]") else { assert false; return }
+    let .Some(slab_dbl) = parse_block_state("minecraft:oak_slab[type=double,waterlogged=false]") else { assert false; return }
+    let .Some(slab_top) = parse_block_state("minecraft:oak_slab[type=top,waterlogged=false]") else { assert false; return }
+    copy_target_properties(mut slab_t, slab_dbl)
+    assert slab_t.get("type") == .Some("bottom")
+    copy_target_properties(mut slab_t, slab_top)
+    assert slab_t.get("type") == .Some("top")
+
+    let .Some(st_t) = parse_block_state("minecraft:oak_stairs[facing=north,half=bottom,shape=straight,waterlogged=false]") else { assert false; return }
+    let .Some(st_s) = parse_block_state("minecraft:stone_stairs[facing=east,half=top,shape=inner_left,waterlogged=true]") else { assert false; return }
+    copy_target_properties(mut st_t, st_s)
+    assert st_t.format() == "minecraft:oak_stairs[facing=east,half=top,shape=inner_left,waterlogged=false]"
+
+    // Door DOUBLE_BLOCK_HALF (upper/lower) must not overwrite stair HALF (top/bottom).
+    let .Some(door) = parse_block_state("minecraft:oak_door[facing=west,half=upper]") else { assert false; return }
+    copy_target_properties(mut st_t, door)
+    assert st_t.get("half") == .Some("top")
+
+    assert yaw_to_horizontal_dir(0.0f32) == "south"
+    assert yaw_to_horizontal_dir(90.0f32) == "west"
+    assert yaw_to_horizontal_dir(180.0f32) == "north"
+    assert yaw_to_horizontal_dir(-90.0f32) == "east"
+}
+
+test "pools_ordered_and_weighted_random" {
+    let op: ItemPool = ItemPool.ordered()
+    op.add(10u64)
+    op.add(20u64)
+    assert op.draw() == .Some(10u64)
+    assert op.draw() == .Some(20u64)
+    assert op.draw().is_none()
+    op.reset()
+    op.remove(10u64)
+    assert op.draw() == .Some(20u64)
+    assert op.draw().is_none()
+
+    let rp: ItemPool = ItemPool.weighted_random(12345u64)
+    rp.add(1u64)
+    rp.add(1u64)
+    rp.add(1u64)
+    rp.add(2u64)
+    let c1: u32 = 0u32
+    let c2: u32 = 0u32
+    let i: u32 = 0u32
+    while i < 400u32 {
+        rp.reset()
+        let first: u64 = rp.draw() ?? 0u64
+        let second: u64 = rp.draw() ?? 0u64
+        assert first != second && (first == 1u64 || first == 2u64)
+        assert rp.draw().is_none()
+        if first == 1u64 { c1 += 1u32 } else { c2 += 1u32 }
+        i += 1u32
+    }
+    // Weight 3:1 -> c1 should strongly dominate c2.
+    assert c1 > 220u32 && c2 > 40u32
+}
+
+test "net_proto_codecs_fail_closed_and_rate_limit" {
+    let q: [u8; 3] = encode_query_undo(true)
+    assert decode_c2s_packet(q) is .Some(.QueryUndo { undo_pressed: true })
+    assert decode_c2s_packet([1u8, 1u8, 2u8]).is_none()
+    assert decode_c2s_packet([1u8, 1u8, 0u8, 0u8]).is_none()
+    assert decode_c2s_packet([2u8, 1u8, 0u8]).is_none()
+    assert decode_c2s_packet([1u8, 99u8, 0u8]).is_none()
+
+    let .Some(wo) = encode_wand_option("lock", "horizontal", true) else { assert false; return }
+    match decode_c2s_packet(wo.view_of()) {
+        .Some(.WandOption { key, value, notify }) => {
+            assert key == "lock" && value == "horizontal" && notify
+        },
+        _ => assert false,
+    }
+    // Truncated and invalid UTF-8 rejected.
+    assert decode_c2s_packet(wo.view_of()[0u64..wo.len() - 1u64]).is_none()
+    assert decode_c2s_packet([1u8, 2u8, 1u8, 0xFFu8, 1u8, 'a', 0u8]).is_none()
+    // > 100 byte string rejected.
+    let long_s: str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    assert long_s.len() == 101u64
+    assert encode_wand_option("lock", long_s, false).is_none()
+
+    let pts: [BlockPos; 2] = [
+        BlockPos { x: -10i32, y: 64i32, z: 25i32 },
+        BlockPos { x: 100i32, y: -60i32, z: -999i32 },
+    ]
+    let ub: Vec<u8> = encode_undo_blocks(pts)
+    let .Some(dec) = decode_undo_blocks(ub.view_of()) else { assert false; return }
+    assert dec.len() == 2u64 && dec[0u64] == pts[0u64] && dec[1u64] == pts[1u64]
+    assert decode_undo_blocks(ub.view_of()[0u64..ub.len() - 1u64]).is_none()
+    let bad_ub: [u8; 6] = [1u8, 0u8, 0xFFu8, 0xFFu8, 0u8, 0u8]
+    assert decode_undo_blocks(bad_ub).is_none()
+
+    let b: RateBucket = RateBucket { window_start: 0u64, count: 0u32 }
+    let k: u32 = 0u32
+    while k < C2S_RATE_LIMIT_PER_SEC {
+        assert rate_allow(mut b, 10u64)
+        k += 1u32
+    }
+    assert !rate_allow(mut b, 15u64)
+    assert rate_allow(mut b, 30u64)
+}
+
+test "save_meta_blob_roundtrip_and_corrupt_rejection" {
+    let t: component.ComponentInternTable = component.ComponentInternTable.new_blood_range()
+    let o: WandOptions = WandOptions.default()
+    o.lock = .Vertical
+    assert o.add_core(.Angel)
+    let .Some(raw) = write_wand_options_to_mcp1(component.empty_patch_bytes().view_of(), o) else { assert false; return }
+    let .Some(mid) = t.intern_canonical(raw.view_of()) else { assert false; return }
+    let blob: Vec<u8> = encode_meta_blob(t)
+    let .Some(t2) = decode_meta_blob(blob.view_of()) else { assert false; return }
+    assert t2.len() == 1u64
+    let .Some(got) = t2.lookup_by_id(mid) else { assert false; return }
+    assert read_wand_options_from_mcp1(got) == o
+
+    // Truncated
+    assert decode_meta_blob(blob.view_of()[0u64..blob.len() - 1u64]).is_none()
+    // Bit flip in body
+    let flip: Vec<u8> = blob.clone()
+    flip[blob.len() - 1u64] = flip[blob.len() - 1u64] ^ 1u8
+    assert decode_meta_blob(flip.view_of()).is_none()
+    // Bad magic
+    let bad_m: Vec<u8> = blob.clone()
+    bad_m[0u64] = 0u8
+    assert decode_meta_blob(bad_m.view_of()).is_none()
+    // Non-zero reserved
+    let bad_r: Vec<u8> = blob.clone()
+    bad_r[12u64] = 1u8
+    assert decode_meta_blob(bad_r.view_of()).is_none()
+}
+
+test "wireframe_segments_zero_alloc_and_large_coords" {
+    let boxes: [PreviewBox; 2] = [
+        unit_preview_box(BlockPos { x: 1_000_000i32, y: 64i32, z: -500_000i32 }, 0.0f64),
+        unit_preview_box(BlockPos { x: 1_000_001i32, y: 64i32, z: -500_000i32 }, 0.0f64),
+    ]
+    let segs: Vec<marrow.BeamSegment> = Vec.with_capacity<marrow.BeamSegment>(24u64)
+    t_fill_wireframe_zero_alloc(boxes, mut segs)
+    assert segs.len() == 24u64
+    assert segs[0u64].rel_start[0u64] == -0.5f32
+    assert segs[0u64].rel_end[0u64] == 0.5f32
+    assert segs[0u64].rgba_start == marrow.pack_rgba_le(PREVIEW_COLOR_DEFAULT_RGBA)
+    assert segs[0u64].uv_flags[0u64] == marrow.BEAM_PIXEL_WIDTH
+}
+
+test "gui_layout_dual_res_and_tooltips" {
+    // 1280x720 @ guiScale 2 -> 640x360
+    let l1: WandScreenLayout = compute_wand_screen_layout(640.0f32, 360.0f32)
+    assert l1.buttons[0u64].w == 160.0f32 && l1.buttons[0u64].h == 20.0f32
+    assert l1.buttons[0u64].x == 135.0f32 && l1.buttons[3u64].x == 345.0f32
+    assert l1.buttons[0u64].y == 120.0f32 && l1.buttons[2u64].y == 220.0f32
+    assert l1.title_y == 90.0f32
+
+    // 3440x1440 @ guiScale 3 -> 1146x480
+    let l2: WandScreenLayout = compute_wand_screen_layout(1146.0f32, 480.0f32)
+    assert l2.buttons[0u64].x >= 0.0f32 && l2.buttons[3u64].x + l2.buttons[3u64].w <= 1146.0f32
+    assert l2.buttons[2u64].y + l2.buttons[2u64].h <= 480.0f32
+
+    // Narrow 320x200 -> no clipping
+    let l3: WandScreenLayout = compute_wand_screen_layout(320.0f32, 200.0f32)
+    assert l3.buttons[0u64].x >= 0.0f32 && l3.buttons[3u64].x + l3.buttons[3u64].w <= 320.0f32
+
+    let sim = marrow.sim_new()
+    provide { marrow.SimHost(sim) } {
+        let cfg: ServerConfig = ServerConfig.default()
+        let o: WandOptions = WandOptions.default()
+        assert o.add_core(.Angel)
+        let def_lines: Vec<str> = build_wand_tooltip_lines(.Diamond, o, cfg, false)
+        assert def_lines.len() == 3u64
+        assert def_lines[0u64].contains("128")
+        assert def_lines[1u64].contains("Construction Core")
+        assert def_lines[2u64].contains("SHIFT")
+
+        let sh_lines: Vec<str> = build_wand_tooltip_lines(.Diamond, o, cfg, true)
+        assert sh_lines.len() == 9u64
+        assert sh_lines[6u64].contains("Wand cores:")
+        assert sh_lines[8u64].contains("Angel Core")
+
+        let c_lines: Vec<str> = build_core_tooltip_lines(.Destruction)
+        assert c_lines.len() == 2u64
+        assert c_lines[0u64].contains("Destroys blocks")
+        assert c_lines[1u64].contains("crafting grid")
+
+        let msg: str = format_option_message(o, .Lock)
+        assert msg.contains("Restriction:") && msg.contains(" - ")
+
+        // ScreenWand click test: disabled cores button cannot fire; lock button fires.
+        let o_single: WandOptions = WandOptions.default()
+        marrow.sim_click(sim, "constructionwand.btn.cores")
+        assert render_wand_screen(.Stone, "", o_single).is_none()
+        marrow.sim_click(sim, "constructionwand.btn.lock")
+        assert render_wand_screen(.Stone, "", o_single) == .Some(.Lock)
+    }
+    marrow.sim_close(move sim)
+}

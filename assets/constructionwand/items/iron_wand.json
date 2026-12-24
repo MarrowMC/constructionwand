@@ -1,0 +1,47 @@
+{
+  "model": {
+    "type": "minecraft:select",
+    "property": "minecraft:custom_model_data",
+    "index": 0,
+    "cases": [
+      {
+        "when": "core_angel",
+        "model": {
+          "type": "minecraft:model",
+          "model": "constructionwand:item/iron_wand_core",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:constant",
+              "value": -1461995
+            }
+          ]
+        }
+      },
+      {
+        "when": "core_destruction",
+        "model": {
+          "type": "minecraft:model",
+          "model": "constructionwand:item/iron_wand_core",
+          "tints": [
+            {
+              "type": "minecraft:constant",
+              "value": -1
+            },
+            {
+              "type": "minecraft:constant",
+              "value": -65536
+            }
+          ]
+        }
+      }
+    ],
+    "fallback": {
+      "type": "minecraft:model",
+      "model": "constructionwand:item/iron_wand"
+    }
+  }
+}

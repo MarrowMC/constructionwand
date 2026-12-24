@@ -1,0 +1,594 @@
+namespace constructionwand
+
+// Wand options, installed core selection, canonical `MCP1` component encoding
+// (wrapped via `component.wrap_host_custom_data_mcp1` plus vanilla `26.4.1`
+// `minecraft:custom_model_data` for the tinted core overlay), and the
+// `RecipeWandUpgrade` stateful crafting evaluator.
+
+/// Mod-scoped `MCP1` component key carrying encoded `WandOptions`.
+pub const COMP_KEY_WAND_OPTIONS: str = "constructionwand:wand_options"
+
+/// Wire version of the compact `COMP_KEY_WAND_OPTIONS` binary payload.
+pub const WAND_OPTIONS_WIRE_VERSION: u8 = 1u8
+
+/// Exact byte length of the compact `COMP_KEY_WAND_OPTIONS` binary payload.
+pub const WAND_OPTIONS_WIRE_BYTES: u64 = 10u64
+
+/// Placement/destruction axis restriction matching `WandOptions.LOCK`.
+@derive(Copy, Eq)
+pub enum LockMode {
+    /// Horizontal row on a vertical face (Left/Right).
+    Horizontal
+    /// Vertical column on a vertical face (Up/Down).
+    Vertical
+    /// North/South row on a horizontal face.
+    NorthSouth
+    /// East/West row on a horizontal face.
+    EastWest
+    /// No restriction (extend entire 8-connected face).
+    NoLock
+}
+
+/// Block orientation mode matching `WandOptions.DIRECTION`.
+@derive(Copy, Eq)
+pub enum DirectionMode {
+    /// Copy alignment/rotation properties from the supporting block.
+    Target
+    /// Orient blocks as if placed by the player.
+    Player
+}
+
+/// Block matching mode matching `WandOptions.MATCH`.
+@derive(Copy, Eq)
+pub enum MatchMode {
+    /// Only match the exact same block ID.
+    Exact
+    /// Match blocks sharing a `SimilarBlocks` group.
+    Similar
+    /// Match any non-air block.
+    Any
+}
+
+/// The six wand option keys in upstream `WandOptions.allOptions` order.
+@derive(Copy, Eq)
+pub enum OptionKey {
+    /// Active wand core (`cores`).
+    Cores
+    /// Placement restriction (`lock`).
+    Lock
+    /// Placement direction (`direction`).
+    Direction
+    /// Replace replaceable blocks (`replace`).
+    Replace
+    /// Supporting-block matching (`match`).
+    Match
+    /// Random hotbar block selection (`random`).
+    Random
+}
+
+/// Per-wand options and ordered installed cores (fixed-size `Copy`, zero heap allocs).
+@derive(Copy, Eq)
+pub struct WandOptions {
+    /// Ordered installed cores (`cores[0]` is always `CoreKind.Default`).
+    pub cores: [CoreKind; 3]
+    /// Number of installed cores (`1..=3`).
+    pub core_count: u8
+    /// Active core index in `0..core_count`.
+    pub core_sel: u8
+    /// Axis restriction lock (default `NoLock`).
+    pub lock: LockMode
+    /// Placement direction (default `Target`).
+    pub direction: DirectionMode
+    /// Replace replaceable blocks (default `true`).
+    pub replace: bool
+    /// Block matching mode (default `Similar`).
+    pub match_mode: MatchMode
+    /// Random hotbar supply (default `false`).
+    pub random: bool
+}
+
+/// Returns default `WandOptions` matching upstream `new WandOptions(stack)`.
+pub fn WandOptions.default() -> WandOptions {
+    WandOptions {
+        cores: [CoreKind.Default, CoreKind.Default, CoreKind.Default],
+        core_count: 1u8,
+        core_sel: 0u8,
+        lock: .NoLock,
+        direction: .Target,
+        replace: true,
+        match_mode: .Similar,
+        random: false,
+    }
+}
+
+/// Returns `true` when `opts` equals `WandOptions.default()`.
+pub fn WandOptions.is_default(opts: WandOptions) -> bool {
+    opts == WandOptions.default()
+}
+
+/// Returns the currently selected `CoreKind`.
+pub fn WandOptions.active_core(opts: WandOptions) -> CoreKind {
+    let cnt: u8 = if opts.core_count < 1u8 || opts.core_count > 3u8 { 1u8 } else { opts.core_count }
+    let idx: u8 = if opts.core_sel >= cnt { 0u8 } else { opts.core_sel }
+    opts.cores[idx.to_u64()]
+}
+
+/// Returns `true` when `core` is installed on this wand.
+pub fn WandOptions.has_core(opts: WandOptions, core: CoreKind) -> bool {
+    if core == .Default {
+        return true
+    }
+    let cnt: u64 = if opts.core_count > 3u8 { 3u64 } else { opts.core_count.to_u64() }
+    let i: u64 = 0u64
+    while i < cnt {
+        if opts.cores[i] == core {
+            return true
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Installs `core` in insertion order; returns `false` if already installed or full.
+pub fn WandOptions.add_core(mut opts: WandOptions, core: CoreKind) -> bool {
+    if opts.has_core(core) {
+        return false
+    }
+    if opts.core_count < 1u8 {
+        opts.cores[0u64] = .Default
+        opts.core_count = 1u8
+    }
+    if opts.core_count >= 3u8 {
+        return false
+    }
+    opts.cores[opts.core_count.to_u64()] = core
+    opts.core_count += 1u8
+    true
+}
+
+/// Returns `true` when `key` is interactive (`cores` requires `> 1` installed core).
+pub fn WandOptions.is_enabled(opts: WandOptions, key: OptionKey) -> bool {
+    match key {
+        .Cores => opts.core_count > 1u8,
+        _ => true,
+    }
+}
+
+/// Matches upstream `WandOptions.testLock(l)`.
+pub fn WandOptions.test_lock(opts: WandOptions, l: LockMode) -> bool {
+    opts.lock == .NoLock || opts.lock == l
+}
+
+/// Matches upstream `WandOptions.matchBlocks(b1, b2)` on canonical `XXH64` block IDs.
+pub fn WandOptions.match_blocks(opts: WandOptions, reg: ReplacementRegistry, b1: u64, b2: u64) -> bool {
+    let air: u64 = air_hash()
+    match opts.match_mode {
+        .Exact => b1 == b2,
+        .Similar => reg.match_blocks(b1, b2),
+        .Any => b1 != 0u64 && b2 != 0u64 && b1 != air && b2 != air,
+    }
+}
+
+/// Cycles `key` forward (`dir == true`) or backward (`dir == false`), matching upstream `IOption.next`.
+pub fn WandOptions.next_option(mut opts: WandOptions, key: OptionKey, dir: bool) {
+    match key {
+        .Cores => {
+            // Upstream WandUpgradesSelectable.next always increments selector modulo size.
+            if opts.core_count <= 1u8 {
+                opts.core_sel = 0u8
+                return
+            }
+            let next: u8 = opts.core_sel + 1u8
+            opts.core_sel = if next >= opts.core_count { 0u8 } else { next }
+        },
+        .Lock => {
+            let cur: i32 = opt_lock_to_u8(opts.lock).to_i32()
+            let delta: i32 = if dir { 1i32 } else { -1i32 }
+            let raw: i32 = (cur + delta + 5i32) % 5i32
+            opts.lock = opt_lock_from_u8(raw.to_u8()) ?? .NoLock
+        },
+        .Direction => {
+            opts.direction = match opts.direction {
+                .Target => .Player,
+                .Player => .Target,
+            }
+        },
+        .Replace => {
+            opts.replace = !opts.replace
+        },
+        .Match => {
+            let cur: i32 = opt_match_to_u8(opts.match_mode).to_i32()
+            let delta: i32 = if dir { 1i32 } else { -1i32 }
+            let raw: i32 = (cur + delta + 3i32) % 3i32
+            opts.match_mode = opt_match_from_u8(raw.to_u8()) ?? .Similar
+        },
+        .Random => {
+            opts.random = !opts.random
+        },
+    }
+}
+
+/// Returns the wire key string for `key`.
+pub fn option_key_str(key: OptionKey) -> str {
+    match key {
+        .Cores => "cores",
+        .Lock => "lock",
+        .Direction => "direction",
+        .Replace => "replace",
+        .Match => "match",
+        .Random => "random",
+    }
+}
+
+/// Parses a wire key string into an `OptionKey`, or `.None` if unknown.
+pub fn option_key_from_str(s: str) -> Option<OptionKey> {
+    if s == "cores" {
+        .Some(.Cores)
+    } else if s == "lock" {
+        .Some(.Lock)
+    } else if s == "direction" {
+        .Some(.Direction)
+    } else if s == "replace" {
+        .Some(.Replace)
+    } else if s == "match" {
+        .Some(.Match)
+    } else if s == "random" {
+        .Some(.Random)
+    } else {
+        .None
+    }
+}
+
+/// Returns the wire value string for `key` on `opts`.
+pub fn WandOptions.value_str(opts: WandOptions, key: OptionKey) -> str {
+    match key {
+        .Cores => core_registry_name(opts.active_core()),
+        .Lock => match opts.lock {
+            .Horizontal => "horizontal",
+            .Vertical => "vertical",
+            .NorthSouth => "northsouth",
+            .EastWest => "eastwest",
+            .NoLock => "nolock",
+        },
+        .Direction => match opts.direction {
+            .Target => "target",
+            .Player => "player",
+        },
+        .Replace => if opts.replace { "yes" } else { "no" },
+        .Match => match opts.match_mode {
+            .Exact => "exact",
+            .Similar => "similar",
+            .Any => "any",
+        },
+        .Random => if opts.random { "yes" } else { "no" },
+    }
+}
+
+/// Strictly sets `key` from a wire value string. Returns `false` on unknown values
+/// or when attempting to select a core that is NOT installed on `opts` (anti-spoof).
+pub fn WandOptions.set_value_str(mut opts: WandOptions, key: OptionKey, val: str) -> bool {
+    match key {
+        .Cores => {
+            let .Some(want) = core_from_registry_name(val) else { return false }
+            let cnt: u64 = if opts.core_count > 3u8 { 3u64 } else { opts.core_count.to_u64() }
+            let i: u64 = 0u64
+            while i < cnt {
+                if opts.cores[i] == want {
+                    opts.core_sel = i.to_u8()
+                    return true
+                }
+                i += 1u64
+            }
+            false
+        },
+        .Lock => {
+            if val == "horizontal" { opts.lock = .Horizontal; true }
+            else if val == "vertical" { opts.lock = .Vertical; true }
+            else if val == "northsouth" { opts.lock = .NorthSouth; true }
+            else if val == "eastwest" { opts.lock = .EastWest; true }
+            else if val == "nolock" { opts.lock = .NoLock; true }
+            else { false }
+        },
+        .Direction => {
+            if val == "target" { opts.direction = .Target; true }
+            else if val == "player" { opts.direction = .Player; true }
+            else { false }
+        },
+        .Replace => {
+            if val == "yes" { opts.replace = true; true }
+            else if val == "no" { opts.replace = false; true }
+            else { false }
+        },
+        .Match => {
+            if val == "exact" { opts.match_mode = .Exact; true }
+            else if val == "similar" { opts.match_mode = .Similar; true }
+            else if val == "any" { opts.match_mode = .Any; true }
+            else { false }
+        },
+        .Random => {
+            if val == "yes" { opts.random = true; true }
+            else if val == "no" { opts.random = false; true }
+            else { false }
+        },
+    }
+}
+
+/// Returns the translation key for `key`'s label prefix.
+pub fn option_key_lang(key: OptionKey) -> str {
+    let ks: str = option_key_str(key)
+    "constructionwand.option.${ks}"
+}
+
+/// Returns the translation key for `key`'s current value on `opts`.
+pub fn option_value_lang(opts: WandOptions, key: OptionKey) -> str {
+    let ks: str = option_key_str(key)
+    let vs: str = opts.value_str(key)
+    "constructionwand.option.${ks}.${vs}"
+}
+
+/// Returns the translation key for `key`'s current description on `opts`.
+pub fn option_desc_lang(opts: WandOptions, key: OptionKey) -> str {
+    let ks: str = option_key_str(key)
+    let vs: str = opts.value_str(key)
+    "constructionwand.option.${ks}.${vs}.desc"
+}
+
+/// Encodes `opts` into its exact 10-byte canonical binary payload.
+pub fn encode_wand_options_bytes(opts: WandOptions) -> [u8; 10] {
+    let cnt: u8 = if opts.core_count < 1u8 || opts.core_count > 3u8 { 1u8 } else { opts.core_count }
+    let sel: u8 = if opts.core_sel >= cnt { 0u8 } else { opts.core_sel }
+    [
+        WAND_OPTIONS_WIRE_VERSION,
+        cnt,
+        sel,
+        core_to_u8(opts.cores[0u64]),
+        if cnt > 1u8 { core_to_u8(opts.cores[1u64]) } else { 0u8 },
+        if cnt > 2u8 { core_to_u8(opts.cores[2u64]) } else { 0u8 },
+        opt_lock_to_u8(opts.lock),
+        opt_dir_to_u8(opts.direction),
+        opt_match_to_u8(opts.match_mode),
+        (if opts.replace { 1u8 } else { 0u8 }) | (if opts.random { 2u8 } else { 0u8 }),
+    ]
+}
+
+/// Decodes a 10-byte `WandOptions` payload, failing closed on any invalid byte or duplicate core.
+pub fn decode_wand_options_bytes(raw: [u8]) -> Option<WandOptions> {
+    if raw.len() != WAND_OPTIONS_WIRE_BYTES {
+        return .None
+    }
+    if raw[0u64] != WAND_OPTIONS_WIRE_VERSION {
+        return .None
+    }
+    let cnt: u8 = raw[1u64]
+    let sel: u8 = raw[2u64]
+    if cnt < 1u8 || cnt > 3u8 || sel >= cnt {
+        return .None
+    }
+    let .Some(c0) = core_from_u8(raw[3u64]) else { return .None }
+    if c0 != .Default {
+        return .None
+    }
+    let .Some(c1) = core_from_u8(raw[4u64]) else { return .None }
+    let .Some(c2) = core_from_u8(raw[5u64]) else { return .None }
+    if cnt == 1u8 && (c1 != .Default || c2 != .Default) {
+        return .None
+    }
+    if cnt == 2u8 && (c1 == .Default || c2 != .Default) {
+        return .None
+    }
+    if cnt == 3u8 && (c1 == .Default || c2 == .Default || c1 == c2) {
+        return .None
+    }
+    let .Some(lock) = opt_lock_from_u8(raw[6u64]) else { return .None }
+    let .Some(dir) = opt_dir_from_u8(raw[7u64]) else { return .None }
+    let .Some(mm) = opt_match_from_u8(raw[8u64]) else { return .None }
+    let flags: u8 = raw[9u64]
+    if (flags & 0xFCu8) != 0u8 {
+        return .None
+    }
+    .Some(WandOptions {
+        cores: [c0, c1, c2],
+        core_count: cnt,
+        core_sel: sel,
+        lock: lock,
+        direction: dir,
+        replace: (flags & 1u8) != 0u8,
+        match_mode: mm,
+        random: (flags & 2u8) != 0u8,
+    })
+}
+
+/// Encodes a canonical named-root NBT compound `{strings: [tag]}` for `minecraft:custom_model_data`.
+pub fn encode_custom_model_data_string_nbt(tag: str) -> Vec<u8> {
+    let b: std.bytes.Bytes = std.bytes.Bytes.with_capacity(24u64 + tag.len())
+    // Root TAG_Compound with empty name
+    b.push_byte(nbt.TAG_COMPOUND)
+    b.push_u16_be(0u16)
+    // Field "strings": TAG_List of TAG_String, length 1
+    b.push_byte(nbt.TAG_LIST)
+    b.push_u16_be(7u16)
+    b.push_str("strings")
+    b.push_byte(nbt.TAG_STRING)
+    b.push_u32_be(1u32)
+    b.push_u16_be(tag.len().to_u16())
+    b.push_str(tag)
+    // TAG_End
+    b.push_byte(nbt.TAG_END)
+    std.bytes.Bytes.into_vec(move b)
+}
+
+/// Reads `WandOptions` from a canonical (host-wrapped or unwrapped) `MCP1` patch.
+/// Returns `WandOptions.default()` when `raw` is empty or lacks `COMP_KEY_WAND_OPTIONS`.
+pub fn read_wand_options_from_mcp1(raw: [u8]) -> WandOptions {
+    if raw.len() == 0u64 || component.is_empty_canonical_patch(raw) {
+        return WandOptions.default()
+    }
+    let unwrapped: Vec<u8> = match component.unwrap_host_custom_data_mcp1(raw) {
+        .Some(v) => v,
+        .None => return WandOptions.default(),
+    }
+    let .Some(patch) = component.decode_patch(unwrapped.view_of()) else {
+        return WandOptions.default()
+    }
+    let .Some(payload) = patch.get_payload(COMP_KEY_WAND_OPTIONS) else {
+        return WandOptions.default()
+    }
+    decode_wand_options_bytes(payload) ?? WandOptions.default()
+}
+
+/// Applies `opts` onto an existing canonical `MCP1` patch (preserving all sibling
+/// components such as `minecraft:damage`, `minecraft:enchantments`, and `minecraft:custom_name`),
+/// updates `minecraft:custom_model_data` for the active core overlay, and returns host-wrapped
+/// canonical `MCP1` bytes ready for `WorldWrite.component_intern`.
+pub fn write_wand_options_to_mcp1(base_raw: [u8], opts: WandOptions) -> Option<Vec<u8>> {
+    let patch: component.ComponentPatch = if base_raw.len() == 0u64 || component.is_empty_canonical_patch(base_raw) {
+        component.ComponentPatch.new()
+    } else {
+        let .Some(unwrapped) = component.unwrap_host_custom_data_mcp1(base_raw) else { return .None }
+        let .Some(p) = component.decode_patch(unwrapped.view_of()) else { return .None }
+        p
+    }
+    if opts.is_default() {
+        let _c1: bool = patch.clear_key(COMP_KEY_WAND_OPTIONS)
+        let _c2: bool = patch.clear_key(component.KEY_CUSTOM_MODEL_DATA)
+    } else {
+        let enc: [u8; 10] = encode_wand_options_bytes(opts)
+        patch.set_key(COMP_KEY_WAND_OPTIONS, enc)
+        let model_tag: str = core_model_tag(opts.active_core())
+        if model_tag.is_empty() {
+            let _c: bool = patch.clear_key(component.KEY_CUSTOM_MODEL_DATA)
+        } else {
+            let cmd_nbt: Vec<u8> = encode_custom_model_data_string_nbt(model_tag)
+            patch.set_key(component.KEY_CUSTOM_MODEL_DATA, cmd_nbt.view_of())
+        }
+    }
+    if patch.is_empty() {
+        return .Some(component.empty_patch_bytes())
+    }
+    let .Some(encoded) = component.encode_patch_checked(patch) else { return .None }
+    component.wrap_host_custom_data_mcp1(encoded.view_of())
+}
+
+/// Evaluates `RecipeWandUpgrade` against a `marrow.CraftInput` grid using `meta` to read/intern
+/// canonical `MCP1` patches. Preserves all sibling components (durability, enchantments, custom
+/// name, other cores, options) and rejects non-upgradeable wands, duplicate cores, or extra items.
+/// Returns `(output, newly_interned_meta_id_or_0)`.
+pub fn eval_wand_upgrade_recipe(
+    input: marrow.CraftInput,
+    cfg: ServerConfig,
+    mut meta: component.ComponentInternTable,
+) -> (marrow.CraftOutput, u32) {
+    if input.width.to_u32() * input.height.to_u32() < 2u32 {
+        return (marrow.craft_output_none(), 0u32)
+    }
+    let wand_slot: Option<marrow.StackHandle> = .None
+    let wand_tier: Option<WandTier> = .None
+    let upgrade: Option<CoreKind> = .None
+    let i: u64 = 0u64
+    while i < input.slots.len() {
+        let st: marrow.StackHandle = input.slots[i]
+        if !marrow.stack_handle_is_empty(st) {
+            let h: u64 = st.key.bits
+            if wand_slot.is_none() && wand_tier_of(h) is .Some(t) {
+                wand_slot = .Some(st)
+                wand_tier = .Some(t)
+            } else if upgrade.is_none() && core_kind_of_item(h) is .Some(c) {
+                upgrade = .Some(c)
+            } else {
+                return (marrow.craft_output_none(), 0u32)
+            }
+        }
+        i += 1u64
+    }
+    let .Some(ws) = wand_slot else { return (marrow.craft_output_none(), 0u32) }
+    let .Some(tier) = wand_tier else { return (marrow.craft_output_none(), 0u32) }
+    let .Some(core) = upgrade else { return (marrow.craft_output_none(), 0u32) }
+    if !cfg.props_for(tier).upgradeable {
+        return (marrow.craft_output_none(), 0u32)
+    }
+    let in_meta: u32 = (ws.aux_val & 0xFFFF_FFFFu64).to_u32()
+    if in_meta == 0xFFFF_FFFFu32 {
+        return (marrow.craft_output_none(), 0u32)
+    }
+    let base_bytes: Vec<u8> = if in_meta == component.META_ID_EMPTY {
+        component.empty_patch_bytes()
+    } else {
+        // Fail closed if the input wand carries an unknown meta_id so we never wipe enchants/damage.
+        let .Some((_h, raw)) = meta.lookup_owned(in_meta) else {
+            return (marrow.craft_output_none(), 0u32)
+        }
+        raw
+    }
+    let opts: WandOptions = read_wand_options_from_mcp1(base_bytes.view_of())
+    if !opts.add_core(core) {
+        return (marrow.craft_output_none(), 0u32)
+    }
+    let .Some(next_bytes) = write_wand_options_to_mcp1(base_bytes.view_of(), opts) else {
+        return (marrow.craft_output_none(), 0u32)
+    }
+    let .Some(new_meta) = meta.intern_canonical(next_bytes.view_of()) else {
+        return (marrow.craft_output_none(), 0u32)
+    }
+    let out: marrow.CraftOutput = marrow.CraftOutput {
+        result: marrow.StackHandle {
+            key: ws.key,
+            amount: 1i64,
+            aux_val: new_meta.to_u64(),
+        },
+        remainders: Vec.new<marrow.StackHandle>(),
+    }
+    (move out, new_meta)
+}
+
+priv fn opt_lock_to_u8(l: LockMode) -> u8 {
+    match l {
+        .Horizontal => 0u8,
+        .Vertical => 1u8,
+        .NorthSouth => 2u8,
+        .EastWest => 3u8,
+        .NoLock => 4u8,
+    }
+}
+
+priv fn opt_lock_from_u8(v: u8) -> Option<LockMode> {
+    match v {
+        0u8 => .Some(.Horizontal),
+        1u8 => .Some(.Vertical),
+        2u8 => .Some(.NorthSouth),
+        3u8 => .Some(.EastWest),
+        4u8 => .Some(.NoLock),
+        _ => .None,
+    }
+}
+
+priv fn opt_dir_to_u8(d: DirectionMode) -> u8 {
+    match d {
+        .Target => 0u8,
+        .Player => 1u8,
+    }
+}
+
+priv fn opt_dir_from_u8(v: u8) -> Option<DirectionMode> {
+    match v {
+        0u8 => .Some(.Target),
+        1u8 => .Some(.Player),
+        _ => .None,
+    }
+}
+
+priv fn opt_match_to_u8(m: MatchMode) -> u8 {
+    match m {
+        .Exact => 0u8,
+        .Similar => 1u8,
+        .Any => 2u8,
+    }
+}
+
+priv fn opt_match_from_u8(v: u8) -> Option<MatchMode> {
+    match v {
+        0u8 => .Some(.Exact),
+        1u8 => .Some(.Similar),
+        2u8 => .Some(.Any),
+        _ => .None,
+    }
+}

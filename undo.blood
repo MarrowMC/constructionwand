@@ -1,0 +1,444 @@
+namespace constructionwand
+
+// Server-authoritative, anti-dupe per-player undo history matching upstream
+// `UndoHistory.java`, `PlaceSnapshot.restore`, and `DestroySnapshot.canRestore`/`restore`.
+
+/// Stable per-player key (128-bit UUID, or `(0, player_id)` when UUID is unavailable in `SimHost`).
+@derive(Copy, Eq, Hash)
+pub struct PlayerKey {
+    /// Upper 64 bits of UUID.
+    pub hi: u64
+    /// Lower 64 bits of UUID (or entity ID when `hi == 0`).
+    pub lo: u64
+}
+
+/// One recorded wand operation for a player.
+pub struct HistoryEntry {
+    /// Dimension in which the operation ran.
+    pub dim: i32
+    /// Executed snapshots in original order.
+    pub snapshots: Vec<Snapshot>
+}
+
+/// Per-player undo stack and `OPTKEY` state.
+pub struct PlayerUndo {
+    /// Owner key.
+    pub key: PlayerKey
+    /// Last seen entity ID (for cleanup on `on_player_leave` when UUID is already gone).
+    pub last_entity_id: u32
+    /// Whether the client currently reports `OPTKEY` held.
+    pub undo_active: bool
+    /// FIFO-capped stack of undoable operations (most recent at back).
+    pub entries: Vec<HistoryEntry>
+}
+
+/// Server-side undo history across all connected players.
+pub struct UndoHistory {
+    /// Active player entries (bounded; cleared per player on logout).
+    pub players: Vec<PlayerUndo>
+}
+
+/// Creates an empty `UndoHistory`.
+pub fn UndoHistory.new() -> UndoHistory {
+    UndoHistory { players: Vec.new<PlayerUndo>() }
+}
+
+/// Clears all undo entries (called on world load/shutdown).
+pub fn UndoHistory.clear(mut h: UndoHistory) {
+    h.players.clear()
+}
+
+/// Resolves a `PlayerKey` for `player_id` using `WorldRead.player_uuid`.
+pub fn player_key_for(player_id: u32) -> PlayerKey needs { marrow.WorldRead } {
+    match marrow.WorldRead.player_uuid(player_id) {
+        .Some((hi, lo)) => if hi != 0u64 || lo != 0u64 {
+            PlayerKey { hi: hi, lo: lo }
+        } else {
+            PlayerKey { hi: 0u64, lo: player_id.to_u64() }
+        },
+        .None => PlayerKey { hi: 0u64, lo: player_id.to_u64() },
+    }
+}
+
+/// Returns `true` when `pos` matches any snapshot or satisfies `pos.closerThan(p, 3)` (`dist_sq < 9`).
+pub fn entry_within_range(entry: HistoryEntry, pos: BlockPos) -> bool {
+    let i: u64 = 0u64
+    while i < entry.snapshots.len() {
+        let p: BlockPos = entry.snapshots[i].pos
+        if p == pos {
+            return true
+        }
+        let dx: i64 = pos.x.to_i64() - p.x.to_i64()
+        let dy: i64 = pos.y.to_i64() - p.y.to_i64()
+        let dz: i64 = pos.z.to_i64() - p.z.to_i64()
+        if dx >= -3i64 && dx <= 3i64 && dy >= -3i64 && dy <= 3i64 && dz >= -3i64 && dz <= 3i64 {
+            if dx * dx + dy * dy + dz * dz < 9i64 {
+                return true
+            }
+        }
+        i += 1u64
+    }
+    false
+}
+
+/// Pushes a completed wand operation onto `key`'s undo history, capping to `min(max_entries, MAX_UNDO_HISTORY_CAP)`.
+pub fn UndoHistory.add(
+    mut h: UndoHistory,
+    key: PlayerKey,
+    entity_id: u32,
+    dim: i32,
+    move snapshots: Vec<Snapshot>,
+    max_entries: u32,
+) {
+    if snapshots.is_empty() {
+        return
+    }
+    let cap: u64 = if max_entries > MAX_UNDO_HISTORY_CAP {
+        MAX_UNDO_HISTORY_CAP.to_u64()
+    } else {
+        max_entries.to_u64()
+    }
+    if cap == 0u64 {
+        return
+    }
+    let idx: u64 = undo_ensure_player(mut h, key, entity_id)
+    h.players[idx].entries.push(HistoryEntry { dim: dim, snapshots: move snapshots })
+    while h.players[idx].entries.len() > cap {
+        undo_remove_first_entry(mut h.players[idx].entries)
+    }
+}
+
+/// Removes a player's undo history on logout (matching `CommonEvents.logOut`).
+pub fn UndoHistory.remove_player(mut h: UndoHistory, key: PlayerKey, entity_id: u32) {
+    let i: u64 = 0u64
+    while i < h.players.len() {
+        if h.players[i].key == key || (entity_id != 0u32 && h.players[i].last_entity_id == entity_id) {
+            let last: u64 = h.players.len() - 1u64
+            if i != last {
+                let tail: PlayerUndo = h.players.pop() catch { _ => return }
+                h.players[i] = move tail
+            } else {
+                let _ = h.players.pop() catch { _ => return }
+            }
+            continue
+        }
+        i += 1u64
+    }
+}
+
+/// Returns `true` when `key` currently has `OPTKEY` active on the server.
+pub fn UndoHistory.is_undo_active(h: UndoHistory, key: PlayerKey) -> bool {
+    match undo_find_player(h, key) {
+        .Some(i) => h.players[i].undo_active,
+        .None => false,
+    }
+}
+
+/// Updates `key`'s `undo_active` flag and returns the most recent same-dimension
+/// preview block positions to send via `PacketUndoBlocks`.
+pub fn UndoHistory.set_active_and_collect(
+    mut h: UndoHistory,
+    key: PlayerKey,
+    entity_id: u32,
+    dim: i32,
+    active: bool,
+) -> Vec<BlockPos> {
+    let idx: u64 = undo_ensure_player(mut h, key, entity_id)
+    h.players[idx].undo_active = active
+    let out: Vec<BlockPos> = Vec.new<BlockPos>()
+    let n: u64 = h.players[idx].entries.len()
+    if n == 0u64 {
+        return out
+    }
+    let last_idx: u64 = n - 1u64
+    if h.players[idx].entries[last_idx].dim != dim {
+        return out
+    }
+    let snaps: [Snapshot] = h.players[idx].entries[last_idx].snapshots.view_of()
+    let i: u64 = 0u64
+    while i < snaps.len() {
+        out.push(snaps[i].pos)
+        i += 1u64
+    }
+    out
+}
+
+/// Updates `undo_active` and sends `PacketUndoBlocks` S2C to `player_id`.
+pub fn UndoHistory.update_client(
+    mut h: UndoHistory,
+    key: PlayerKey,
+    player_id: u32,
+    dim: i32,
+    active: bool,
+) needs { marrow.Net } {
+    let positions: Vec<BlockPos> = h.set_active_and_collect(key, player_id, dim, active)
+    let pkt: Vec<u8> = encode_undo_blocks(positions.view_of())
+    let _ = marrow.Net.send_player(player_id, net_channel_hash(), pkt.view_of())
+}
+
+/// Executes server-authoritative undo for `pctx` clicking `clicked_pos`.
+/// - Requires `undo_active`, same dimension, and `entry_within_range(clicked_pos)`.
+/// - For `DestroySnapshot`, verifies ALL positions can be restored before mutating any.
+/// - For `PlaceSnapshot`, only removes and refunds blocks that still match the exact
+///   placed block (never mined, replaced, or merged into a double slab), and only refunds
+///   when `snap.paid && !pctx.creative` (zero Creative->Survival dupe).
+/// - Does NOT refund wand durability (matches upstream `UndoHistory.java`).
+/// - Plays `minecraft:item.chorus_fruit.teleport` and refreshes client `PacketUndoBlocks`.
+pub fn UndoHistory.undo(
+    mut h: UndoHistory,
+    key: PlayerKey,
+    pctx: PlayerCtx,
+    clicked_pos: BlockPos,
+    mut cat: BlockCatalog,
+) -> bool needs { marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
+    if pctx.cannot_build {
+        return false
+    }
+    let .Some(pidx) = undo_find_player(h, key) else { return false }
+    if !h.players[pidx].undo_active {
+        return false
+    }
+    let n: u64 = h.players[pidx].entries.len()
+    if n == 0u64 {
+        return false
+    }
+    let eidx: u64 = n - 1u64
+    if h.players[pidx].entries[eidx].dim != pctx.dim {
+        return false
+    }
+    if !entry_within_range(h.players[pidx].entries[eidx], clicked_pos) {
+        return false
+    }
+
+    // Phase 1: check all snapshots can be restored (all-or-nothing for DestroySnapshot).
+    let scount: u64 = h.players[pidx].entries[eidx].snapshots.len()
+    let ci: u64 = 0u64
+    while ci < scount {
+        let snap: Snapshot = h.players[pidx].entries[eidx].snapshots[ci]
+        if !undo_can_restore(snap, pctx, mut cat) {
+            return false
+        }
+        ci += 1u64
+    }
+
+    // Pop entry before mutating so re-entrancy can never double-refund.
+    let entry: HistoryEntry = h.players[pidx].entries.pop() catch { _ => return false }
+
+    // Phase 2: restore each snapshot and refund strictly verified paid placements.
+    let ri: u64 = 0u64
+    while ri < entry.snapshots.len() {
+        let snap: Snapshot = entry.snapshots[ri]
+        if snap.is_destroy {
+            marrow.WorldWrite.set_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z, snap.state_id)
+        } else if undo_restore_place(snap, pctx, mut cat) {
+            if snap.paid && !pctx.creative && snap.item_hash != 0u64 {
+                refund_plain_item(pctx.player_id, pctx.dim, pctx.pos, snap.item_hash, 1u32)
+            }
+        }
+        ri += 1u64
+    }
+
+    marrow.WorldWrite.play_sound(
+        id_hash_str(SOUND_UNDO_ID),
+        0u64,
+        pctx.dim,
+        pctx.pos,
+        1.0f32,
+        1.0f32,
+        0u16,
+    )
+    h.update_client(key, pctx.player_id, pctx.dim, true)
+    true
+}
+
+/// Inserts `count` plain (`meta_id == 0`) items of `item_hash` into `player_id`'s
+/// inventory (`0..36`, merging into existing matching stacks first, then empty slots),
+/// dropping any overflow in-world at `drop_pos`.
+pub fn refund_plain_item(
+    player_id: u32,
+    dim: i32,
+    drop_pos: marrow.Vec3d,
+    item_hash: u64,
+    count: u32,
+) needs { marrow.WorldRead, marrow.WorldWrite } {
+    if item_hash == 0u64 || item_hash == air_hash() || count == 0u32 {
+        return
+    }
+    let rem: u32 = count
+    // 1. Merge into existing plain stacks in 0..36.
+    let s: u16 = 0u16
+    while s < MAIN_INV_END && rem > 0u32 {
+        let st: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, s)
+        if stack_equals_plain(st, item_hash) {
+            let max_st: u32 = match marrow.WorldRead.player_item_details(player_id, s) {
+                .Some(d) => if d.max_stack > 0u32 { d.max_stack } else { 64u32 },
+                .None => 64u32,
+            }
+            if st.amount < max_st.to_i64() {
+                let space: u32 = (max_st.to_i64() - st.amount).to_u32()
+                let add: u32 = if rem < space { rem } else { space }
+                let next: marrow.StackHandle = marrow.StackHandle {
+                    key: resource.key_from_bits(item_hash),
+                    amount: st.amount + add.to_i64(),
+                    aux_val: 0u64,
+                }
+                if marrow.WorldWrite.set_player_slot(player_id, s, next) {
+                    rem -= add
+                }
+            }
+        }
+        s += 1u16
+    }
+    // 2. Fill empty slots in 0..36 (1 at a time is always <= max_stack for any item).
+    let e: u16 = 0u16
+    while e < MAIN_INV_END && rem > 0u32 {
+        let st: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, e)
+        if marrow.stack_handle_is_empty(st) {
+            let add: u32 = if rem > 64u32 { 64u32 } else { rem }
+            // Put 1 when rem == 1 (the undo call path) so max_stack=1/16 items never overflow.
+            let next: marrow.StackHandle = marrow.StackHandle {
+                key: resource.key_from_bits(item_hash),
+                amount: add.to_i64(),
+                aux_val: 0u64,
+            }
+            if marrow.WorldWrite.set_player_slot(player_id, e, next) {
+                rem -= add
+            }
+        }
+        e += 1u16
+    }
+    // 3. Drop overflow in-world at player position.
+    if rem > 0u32 {
+        let rs: resource.ResourceStack = resource.stack_new(resource.key_from_bits(item_hash), rem.to_i64())
+        let _ = marrow.WorldWrite.drop_item(dim, drop_pos, rs)
+    }
+}
+
+priv fn undo_can_restore(snap: Snapshot, pctx: PlayerCtx, mut cat: BlockCatalog) -> bool needs { marrow.WorldRead } {
+    if !snap.is_destroy {
+        return true
+    }
+    if !is_in_world_bounds(pctx.dim, snap.pos) {
+        return false
+    }
+    if !marrow.WorldRead.is_loaded(pctx.dim, snap.pos.x >> 4i32, snap.pos.z >> 4i32) {
+        return false
+    }
+    if pctx.creative {
+        return true
+    }
+    let cur: u32 = marrow.WorldRead.get_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z)
+    if cur == marrow.BLOCK_UNLOADED {
+        return false
+    }
+    if cur != 0u32 && !is_air_hash(cat.base_hash(cur)) {
+        let facts: marrow.BlockFacts = query_block_facts(cur)
+        if (facts.flags & marrow.BLOCK_KNOWN) == 0u32 || (facts.flags & marrow.BLOCK_REPLACEABLE) == 0u32 {
+            return false
+        }
+    }
+    !entities_colliding_with_block(pctx.dim, snap.state_id, snap.pos, pctx)
+}
+
+priv fn undo_restore_place(
+    snap: Snapshot,
+    pctx: PlayerCtx,
+    mut cat: BlockCatalog,
+) -> bool needs { marrow.WorldRead, marrow.WorldWrite } {
+    if !is_in_world_bounds(pctx.dim, snap.pos) {
+        return false
+    }
+    if !marrow.WorldRead.is_loaded(pctx.dim, snap.pos.x >> 4i32, snap.pos.z >> 4i32) {
+        return false
+    }
+    let cur: u32 = marrow.WorldRead.get_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z)
+    if cur == 0u32 || cur == marrow.BLOCK_UNLOADED {
+        return false
+    }
+    let cur_hash: u64 = cat.base_hash(cur)
+    if is_air_hash(cur_hash) {
+        return false
+    }
+    let facts: marrow.BlockFacts = query_block_facts(cur)
+    if !pctx.creative {
+        if (facts.flags & marrow.BLOCK_KNOWN) == 0u32 {
+            return false
+        }
+        if !std.f32.is_finite(facts.hardness) || facts.hardness < 0.0f32 {
+            return false
+        }
+        if (facts.flags & marrow.BLOCK_ENTITY) != 0u32 {
+            return false
+        }
+        // Strict exact-block match prevents mined/replaced and grass_block<->dirt upgrade dupes.
+        if cur_hash != snap.block_hash {
+            return false
+        }
+        // Never delete a double slab that replaced a placed single slab.
+        if snap.is_single_slab {
+            if cat.state_name(cur) is .Some(cn) {
+                if is_double_slab_name(cn) {
+                    return false
+                }
+            }
+        }
+    } else if cur_hash != snap.block_hash {
+        return false
+    }
+    marrow.WorldWrite.set_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z, 0u32)
+    true
+}
+
+priv fn undo_find_player(h: UndoHistory, key: PlayerKey) -> Option<u64> {
+    let i: u64 = 0u64
+    while i < h.players.len() {
+        if h.players[i].key == key {
+            return .Some(i)
+        }
+        i += 1u64
+    }
+    .None
+}
+
+priv fn undo_ensure_player(mut h: UndoHistory, key: PlayerKey, entity_id: u32) -> u64 {
+    if undo_find_player(h, key) is .Some(i) {
+        h.players[i].last_entity_id = entity_id
+        return i
+    }
+    if h.players.len() >= 256u64 {
+        // Evict oldest player slot if somehow beyond MAX_PLAYERS.
+        h.players[0u64] = PlayerUndo {
+            key: key,
+            last_entity_id: entity_id,
+            undo_active: false,
+            entries: Vec.new<HistoryEntry>(),
+        }
+        return 0u64
+    }
+    let idx: u64 = h.players.len()
+    h.players.push(PlayerUndo {
+        key: key,
+        last_entity_id: entity_id,
+        undo_active: false,
+        entries: Vec.new<HistoryEntry>(),
+    })
+    idx
+}
+
+priv fn undo_remove_first_entry(mut entries: Vec<HistoryEntry>) {
+    if entries.is_empty() {
+        return
+    }
+    let n: u64 = entries.len()
+    let next: Vec<HistoryEntry> = Vec.with_capacity<HistoryEntry>(n - 1u64)
+    let i: u64 = 1u64
+    while i < n {
+        let taken: HistoryEntry = std.mem.replace<HistoryEntry>(
+            mut entries[i],
+            HistoryEntry { dim: 0i32, snapshots: Vec.new<Snapshot>() },
+        )
+        next.push(move taken)
+        i += 1u64
+    }
+    entries = move next
+}

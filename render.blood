@@ -1,0 +1,259 @@
+namespace constructionwand
+
+// Client-side 3D wireframe preview matching upstream `RenderBlockPreview.java`,
+// rendered via `marrow.Gpu.line_draw` with `BEAM_PIXEL_WIDTH`, `VoxelShape`
+// collision-box outlines, subtle Z-fighting bias, and a zero-allocation
+// cached segment-emission path.
+
+/// Upstream place/destroy preview color: `rgba(0, 0, 0, 0.4)` (`0x00000066` in `0xRRGGBBAA`).
+pub const PREVIEW_COLOR_DEFAULT_RGBA: u32 = 0x0000_0066u32
+
+/// Upstream undo preview color: `rgba(0, 255, 0, 0.4)` (`0x00FF0066` in `0xRRGGBBAA`).
+pub const PREVIEW_COLOR_UNDO_RGBA: u32 = 0x00FF_0066u32
+
+/// Screen-space line thickness in physical pixels (`BEAM_PIXEL_WIDTH`).
+pub const PREVIEW_LINE_WIDTH_PX: f32 = 2.0f32
+
+/// Outward inflation in blocks to prevent Z-fighting against coplanar block faces.
+pub const PREVIEW_Z_BIAS: f64 = 0.003f64
+
+/// Maximum preview AABBs emitted per frame (`4096 * 12 = 49,152 <= 65,536` runtime cap).
+pub const MAX_PREVIEW_BOXES: u64 = 4096u64
+
+/// One world-space axis-aligned preview box.
+@derive(Copy)
+pub struct PreviewBox {
+    /// Minimum world X.
+    pub min_x: f64
+    /// Minimum world Y.
+    pub min_y: f64
+    /// Minimum world Z.
+    pub min_z: f64
+    /// Maximum world X.
+    pub max_x: f64
+    /// Maximum world Y.
+    pub max_y: f64
+    /// Maximum world Z.
+    pub max_z: f64
+}
+
+/// Cached client-side preview state (mirrors upstream `RenderBlockPreview`).
+pub struct PreviewCache {
+    /// Whether `boxes` holds a valid cached job preview.
+    pub valid: bool
+    /// Cached target `is_block`.
+    pub is_block: bool
+    /// Cached target dimension.
+    pub dim: i32
+    /// Cached target block position.
+    pub pos: BlockPos
+    /// Cached target face.
+    pub face: u8
+    /// Cached wand item hash.
+    pub wand_hash: u64
+    /// Cached wand `meta_id`.
+    pub wand_meta: u32
+    /// Cached offhand item hash.
+    pub offhand_hash: u64
+    /// Cached wand options.
+    pub opts: WandOptions
+    /// Cached block count (upstream always recomputes when `block_count < 2`).
+    pub block_count: u64
+    /// Cached world-space preview boxes for the active job.
+    pub boxes: Vec<PreviewBox>
+    /// Undo block positions received from server via `PacketUndoBlocks`.
+    pub undo_blocks: Vec<BlockPos>
+    /// Pre-converted undo preview boxes.
+    pub undo_boxes: Vec<PreviewBox>
+    /// Reusable camera-relative segment buffer (cleared each frame, zero steady-state allocs).
+    pub segments: Vec<marrow.BeamSegment>
+}
+
+/// Creates an empty `PreviewCache`.
+pub fn PreviewCache.new() -> PreviewCache {
+    PreviewCache {
+        valid: false,
+        is_block: false,
+        dim: 0i32,
+        pos: BlockPos { x: 0i32, y: 0i32, z: 0i32 },
+        face: 0u8,
+        wand_hash: 0u64,
+        wand_meta: 0u32,
+        offhand_hash: 0u64,
+        opts: WandOptions.default(),
+        block_count: 0u64,
+        boxes: Vec.new<PreviewBox>(),
+        undo_blocks: Vec.new<BlockPos>(),
+        undo_boxes: Vec.new<PreviewBox>(),
+        segments: Vec.new<marrow.BeamSegment>(),
+    }
+}
+
+/// Invalidates the cached job preview (matching `RenderBlockPreview.reset()`).
+pub fn PreviewCache.reset(mut c: PreviewCache) {
+    c.valid = false
+    c.block_count = 0u64
+    c.boxes.clear()
+}
+
+/// Clears both cached job preview and undo preview (on world load/shutdown).
+pub fn PreviewCache.clear_all(mut c: PreviewCache) {
+    c.reset()
+    c.undo_blocks.clear()
+    c.undo_boxes.clear()
+    c.segments.clear()
+}
+
+/// Replaces the client's server-synced undo preview block list.
+pub fn PreviewCache.set_undo_blocks(mut c: PreviewCache, move positions: Vec<BlockPos>) {
+    c.undo_blocks = move positions
+    c.undo_boxes.clear()
+    let i: u64 = 0u64
+    while i < c.undo_blocks.len() && c.undo_boxes.len() < MAX_PREVIEW_BOXES {
+        let p: BlockPos = c.undo_blocks[i]
+        c.undo_boxes.push(unit_preview_box(p, PREVIEW_Z_BIAS))
+        i += 1u64
+    }
+}
+
+/// Builds a unit-cube `PreviewBox` at `p` inflated by `bias` on all 6 sides.
+pub fn unit_preview_box(p: BlockPos, bias: f64) -> PreviewBox {
+    let x: f64 = p.x.to_f64()
+    let y: f64 = p.y.to_f64()
+    let z: f64 = p.z.to_f64()
+    PreviewBox {
+        min_x: x - bias,
+        min_y: y - bias,
+        min_z: z - bias,
+        max_x: x + 1.0f64 + bias,
+        max_y: y + 1.0f64 + bias,
+        max_z: z + 1.0f64 + bias,
+    }
+}
+
+/// Populates `out` with `VoxelShape` collision-box outlines for `snapshots` (falling back
+/// to a unit cube when a state has zero collision boxes, such as non-solid blocks).
+pub fn collect_snapshot_boxes(snapshots: [Snapshot], mut out: Vec<PreviewBox>) needs { marrow.WorldRead } {
+    out.clear()
+    let buf: [f32; 96] = [0.0f32; 96]
+    let i: u64 = 0u64
+    while i < snapshots.len() && out.len() < MAX_PREVIEW_BOXES {
+        let s: Snapshot = snapshots[i]
+        let facts: marrow.BlockFacts = query_block_facts(s.state_id)
+        let added: bool = false
+        if (facts.flags & marrow.BLOCK_KNOWN) != 0u32 && facts.box_count > 0u32 {
+            let want: u32 = if facts.box_count > 16u32 { 16u32 } else { facts.box_count }
+            let got: u32 = marrow.WorldRead.block_boxes(facts.first_box, mut buf[0u64..want.to_u64() * 6u64])
+            if got > 0u32 {
+                let bx: f64 = s.pos.x.to_f64()
+                let by: f64 = s.pos.y.to_f64()
+                let bz: f64 = s.pos.z.to_f64()
+                let bi: u64 = 0u64
+                while bi < got.to_u64() && out.len() < MAX_PREVIEW_BOXES {
+                    let o: u64 = bi * 6u64
+                    out.push(PreviewBox {
+                        min_x: bx + buf[o].to_f64() - PREVIEW_Z_BIAS,
+                        min_y: by + buf[o + 1u64].to_f64() - PREVIEW_Z_BIAS,
+                        min_z: bz + buf[o + 2u64].to_f64() - PREVIEW_Z_BIAS,
+                        max_x: bx + buf[o + 3u64].to_f64() + PREVIEW_Z_BIAS,
+                        max_y: by + buf[o + 4u64].to_f64() + PREVIEW_Z_BIAS,
+                        max_z: bz + buf[o + 5u64].to_f64() + PREVIEW_Z_BIAS,
+                    })
+                    bi += 1u64
+                }
+                added = true
+            }
+        }
+        if !added {
+            out.push(unit_preview_box(s.pos, PREVIEW_Z_BIAS))
+        }
+        i += 1u64
+    }
+}
+
+/// Fills `out` (which must already have capacity `>= boxes.len() * 12` for zero-alloc reuse)
+/// with 12 camera-relative `BeamSegment` edges per `PreviewBox`.
+/// `rgba` is canonical `0xRRGGBBAA` (converted via `marrow.pack_rgba_le` for `RGBA8_UNORM`).
+pub fn fill_wireframe_segments(
+    boxes: [PreviewBox],
+    cam_x: f64,
+    cam_y: f64,
+    cam_z: f64,
+    rgba: u32,
+    width_px: f32,
+    mut out: Vec<marrow.BeamSegment>,
+) {
+    out.clear()
+    let col_le: u32 = marrow.pack_rgba_le(rgba)
+    let n: u64 = if boxes.len() > MAX_PREVIEW_BOXES { MAX_PREVIEW_BOXES } else { boxes.len() }
+    let i: u64 = 0u64
+    while i < n {
+        let b: PreviewBox = boxes[i]
+        let x0: f32 = (b.min_x - cam_x).to_f32()
+        let y0: f32 = (b.min_y - cam_y).to_f32()
+        let z0: f32 = (b.min_z - cam_z).to_f32()
+        let x1: f32 = (b.max_x - cam_x).to_f32()
+        let y1: f32 = (b.max_y - cam_y).to_f32()
+        let z1: f32 = (b.max_z - cam_z).to_f32()
+        // Bottom 4 edges
+        rnd_push_edge(mut out, x0, y0, z0, x1, y0, z0, col_le, width_px)
+        rnd_push_edge(mut out, x1, y0, z0, x1, y0, z1, col_le, width_px)
+        rnd_push_edge(mut out, x1, y0, z1, x0, y0, z1, col_le, width_px)
+        rnd_push_edge(mut out, x0, y0, z1, x0, y0, z0, col_le, width_px)
+        // Top 4 edges
+        rnd_push_edge(mut out, x0, y1, z0, x1, y1, z0, col_le, width_px)
+        rnd_push_edge(mut out, x1, y1, z0, x1, y1, z1, col_le, width_px)
+        rnd_push_edge(mut out, x1, y1, z1, x0, y1, z1, col_le, width_px)
+        rnd_push_edge(mut out, x0, y1, z1, x0, y1, z0, col_le, width_px)
+        // Vertical 4 edges
+        rnd_push_edge(mut out, x0, y0, z0, x0, y1, z0, col_le, width_px)
+        rnd_push_edge(mut out, x1, y0, z0, x1, y1, z0, col_le, width_px)
+        rnd_push_edge(mut out, x1, y0, z1, x1, y1, z1, col_le, width_px)
+        rnd_push_edge(mut out, x0, y0, z1, x0, y1, z1, col_le, width_px)
+        i += 1u64
+    }
+}
+
+/// Returns `true` when `cache` can be reused without replanning (matching upstream `RenderBlockPreview`).
+pub fn preview_cache_matches(
+    cache: PreviewCache,
+    hit: HitInfo,
+    wand_hash: u64,
+    wand_meta: u32,
+    offhand_hash: u64,
+    opts: WandOptions,
+) -> bool {
+    cache.valid
+        && cache.is_block
+        && hit.is_block
+        && cache.block_count >= 2u64
+        && cache.dim == hit.dim
+        && cache.pos == hit.pos
+        && cache.face == hit.face
+        && cache.wand_hash == wand_hash
+        && cache.wand_meta == wand_meta
+        && cache.offhand_hash == offhand_hash
+        && cache.opts == opts
+}
+
+priv fn rnd_push_edge(
+    mut out: Vec<marrow.BeamSegment>,
+    x0: f32,
+    y0: f32,
+    z0: f32,
+    x1: f32,
+    y1: f32,
+    z1: f32,
+    col_le: u32,
+    width_px: f32,
+) {
+    out.push(marrow.BeamSegment {
+        rel_start: [x0, y0, z0],
+        width: width_px,
+        rel_end: [x1, y1, z1],
+        glow_or_dash: 0.0f32,
+        rgba_start: col_le,
+        rgba_end: col_le,
+        uv_flags: [marrow.BEAM_PIXEL_WIDTH, 0u16, 0u16, 0u16],
+    })
+}

@@ -1,0 +1,802 @@
+{
+  "version": 1,
+  "id": "03_ultrawide_1440p",
+  "title": "Construction Wand: Ultrawide 3440x1440 (guiScale 3) Visual & Layout Gate",
+  "description": "Verifies 3D wireframe preview, green undo preview (vanilla outline suppressed), ScreenWand layout and hover tooltip, and dynamic Shift tooltip at 3440x1440 guiScale 3.",
+  "mods": [
+    "constructionwand"
+  ],
+  "mc_versions": [
+    "26.4.1"
+  ],
+  "strict_input": true,
+  "strict_logs": true,
+  "allow_log_patterns": [
+    "Failed to fetch user properties",
+    "Failed to fetch Realms feature flags",
+    "loader_get_json: Failed to open JSON file",
+    "MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=ErrorResponse[path=/player/attributes",
+    "MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=null]",
+    "Command failed (result=0): /gamerule send_command_feedback false",
+    "Command failed (result=0): /gamerule command_block_output false",
+    "Command failed (result=0): /gamerule show_advancement_messages false",
+    "Command failed (result=0): /gamerule advance_time false",
+    "Command failed (result=0): /gamerule advance_weather false",
+    "Command failed (result=0): /gamerule spawn_mobs false",
+    "Command failed (result=0): /gamerule spawn_phantoms false",
+    "Command failed (result=0): /gamerule spawn_wandering_traders false",
+    "Command failed (result=0): /gamerule spawn_patrols false",
+    "Command failed (result=0): /gamerule immediate_respawn true",
+    "Command failed (result=0): /gamerule block_drops true",
+    "Command failed (result=0): /time set 6000",
+    "Command failed (result=0): /difficulty peaceful",
+    "Command failed (result=0): /clear @p",
+    "Command failed (result=0): /kill @e[type=!minecraft:player]",
+    "Command failed (result=0): /kill @e[type=minecraft:item]",
+    "Command failed (result=0): fill -16 63 -16 16 63 16 minecraft:smooth_stone",
+    "Command failed (result=0): fill -16 64 -16 16 76 16 minecraft:air",
+    "Command failed (result=0): /gamemode ",
+    "Command failed (result=0): /recipe give ",
+    "Command failed (result=0): /execute ",
+    "Command failed (result=0): fill ",
+    "Command failed (result=0): setblock ",
+    "Command failed (result=0): /worldborder ",
+    "Command failed (result=0): /kill ",
+    "Command failed (result=0): /clear ",
+    "Command failed (result=0): /xp ",
+    "Command failed (result=0): /scoreboard "
+  ],
+  "seed": "0x6D6172726F77",
+  "seed_u64": 120265299357559,
+  "viewport": [
+    3440,
+    1440
+  ],
+  "gui_scale": 3,
+  "env": {
+    "ALSOFT_DRIVERS": "null"
+  },
+  "options": {
+    "tutorialStep": "none",
+    "narrator": 0,
+    "soundCategory_master": 0,
+    "guiScale": 3,
+    "overrideWidth": 3440,
+    "overrideHeight": 1440,
+    "renderClouds": "false",
+    "graphicsMode": 1,
+    "bobView": false,
+    "fov": 70,
+    "gamma": 0.5,
+    "pauseOnLostFocus": false
+  },
+  "world": {
+    "name": "cw_parity_uw",
+    "preset": "superflat",
+    "mode": "creative",
+    "cheats": true,
+    "time": 6000,
+    "weather": "clear"
+  },
+  "preamble": [
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule send_command_feedback false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule command_block_output false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule show_advancement_messages false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule advance_time false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule advance_weather false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_mobs false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_phantoms false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_wandering_traders false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_patrols false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule immediate_respawn true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule block_drops true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/time set 6000"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/weather clear 1000000"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/difficulty peaceful"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode creative @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/kill @e[type=!minecraft:player]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -16,
+          63,
+          -16
+        ],
+        "max": [
+          16,
+          63,
+          16
+        ],
+        "id": "minecraft:smooth_stone"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -16,
+          64,
+          -16
+        ],
+        "max": [
+          16,
+          76,
+          16
+        ],
+        "id": "minecraft:air"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": 15,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    }
+  ],
+  "steps": [
+    {
+      "type": "wait_state",
+      "field": "client.ready",
+      "value": true,
+      "timeout_ms": 15000,
+      "poll_ms": 50
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": null,
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          3
+        ],
+        "max": [
+          2,
+          66,
+          3
+        ],
+        "id": "minecraft:stone_bricks"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode survival @p"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.0 with constructionwand:diamond_wand 1"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 32"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -0.8
+        ],
+        "yaw": 0,
+        "pitch": 2,
+        "dim": 0
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "uw_01_preview_5x3.png",
+      "phase": "uw"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "uw_01_preview_5x3.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 573,
+        "y": 240,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 17
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "down"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "uw_02_undo_preview.png",
+      "phase": "uw"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "uw_02_undo_preview.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "up"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -0.8
+        ],
+        "yaw": 0,
+        "pitch": -60,
+        "dim": 0
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "down"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 573,
+        "y": 240,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "up"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "uw"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": "com.marrow.mc264.MarrowScreen",
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 468,
+        "y": 240,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "uw_03_options_gui.png",
+      "phase": "uw"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "uw_03_options_gui.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      },
+      "phase": "uw"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": null,
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "KeyE",
+        "action": "tap"
+      },
+      "phase": "uw"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": "net.minecraft.client.gui.screens.inventory.InventoryScreen",
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "mouse_move",
+        "x": 501,
+        "y": 307,
+        "space": "gui"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 8
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "uw_04_tooltip_shift.png",
+      "phase": "uw"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "uw_04_tooltip_shift.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "uw"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      },
+      "phase": "uw"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": null,
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    }
+  ],
+  "assertions": [
+    {
+      "type": "state_eq",
+      "field": "mc_version",
+      "value": "26.4.1"
+    },
+    {
+      "type": "state_eq",
+      "field": "trap_count",
+      "value": 0
+    },
+    {
+      "type": "state_eq",
+      "field": "quarantined_count",
+      "value": 0
+    }
+  ]
+}

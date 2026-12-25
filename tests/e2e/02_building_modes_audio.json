@@ -1,0 +1,3698 @@
+{
+  "version": 1,
+  "id": "02_building_modes_audio",
+  "title": "Construction Wand: Building Modes, Durability/Break/Unbreaking, Shulker/Bundle, Offhand, Directional, Guards, Audio",
+  "description": "Verifies Survival durability, mid-batch break, Unbreaking III, Creative 0-cost, shulker box and bundle pull, offhand override, Target vs Player directional placement, all 5 locks, Match/Replace/Random, cow collision, world border mayInteract, anti-dupe undo + overflow drop, and block place/break/undo audio.",
+  "mods": [
+    "constructionwand"
+  ],
+  "mc_versions": [
+    "26.4.1"
+  ],
+  "strict_input": true,
+  "strict_logs": true,
+  "allow_log_patterns": [
+    "Failed to fetch user properties",
+    "Failed to fetch Realms feature flags",
+    "loader_get_json: Failed to open JSON file",
+    "MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=ErrorResponse[path=/player/attributes",
+    "MinecraftClientHttpException[type=HTTP_ERROR, status=401, response=null]",
+    "Command failed (result=0): /gamerule send_command_feedback false",
+    "Command failed (result=0): /gamerule command_block_output false",
+    "Command failed (result=0): /gamerule show_advancement_messages false",
+    "Command failed (result=0): /gamerule advance_time false",
+    "Command failed (result=0): /gamerule advance_weather false",
+    "Command failed (result=0): /gamerule spawn_mobs false",
+    "Command failed (result=0): /gamerule spawn_phantoms false",
+    "Command failed (result=0): /gamerule spawn_wandering_traders false",
+    "Command failed (result=0): /gamerule spawn_patrols false",
+    "Command failed (result=0): /gamerule immediate_respawn true",
+    "Command failed (result=0): /gamerule block_drops true",
+    "Command failed (result=0): /time set 6000",
+    "Command failed (result=0): /difficulty peaceful",
+    "Command failed (result=0): /clear @p",
+    "Command failed (result=0): /kill @e[type=!minecraft:player]",
+    "Command failed (result=0): /kill @e[type=minecraft:item]",
+    "Command failed (result=0): fill -16 63 -16 16 63 16 minecraft:smooth_stone",
+    "Command failed (result=0): fill -16 64 -16 16 76 16 minecraft:air",
+    "Command failed (result=0): /gamemode ",
+    "Command failed (result=0): /recipe give ",
+    "Command failed (result=0): /execute ",
+    "Command failed (result=0): fill ",
+    "Command failed (result=0): setblock ",
+    "Command failed (result=0): /worldborder ",
+    "Command failed (result=0): /kill ",
+    "Command failed (result=0): /clear ",
+    "Command failed (result=0): /xp ",
+    "Command failed (result=0): /scoreboard "
+  ],
+  "seed": "0x6D6172726F77",
+  "seed_u64": 120265299357559,
+  "viewport": [
+    1280,
+    720
+  ],
+  "gui_scale": 2,
+  "env": {},
+  "options": {
+    "tutorialStep": "none",
+    "narrator": 0,
+    "soundCategory_master": 1,
+    "guiScale": 2,
+    "overrideWidth": 1280,
+    "overrideHeight": 720,
+    "renderClouds": "false",
+    "graphicsMode": 1,
+    "bobView": false,
+    "fov": 70,
+    "gamma": 0.5,
+    "pauseOnLostFocus": false,
+    "soundCategory_music": 0
+  },
+  "world": {
+    "name": "cw_parity_02",
+    "preset": "superflat",
+    "mode": "creative",
+    "cheats": true,
+    "time": 6000,
+    "weather": "clear"
+  },
+  "preamble": [
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule send_command_feedback false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule command_block_output false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule show_advancement_messages false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule advance_time false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule advance_weather false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_mobs false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_phantoms false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_wandering_traders false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule spawn_patrols false"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule immediate_respawn true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamerule block_drops true"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/time set 6000"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/weather clear 1000000"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/difficulty peaceful"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode creative @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/kill @e[type=!minecraft:player]"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -16,
+          63,
+          -16
+        ],
+        "max": [
+          16,
+          63,
+          16
+        ],
+        "id": "minecraft:smooth_stone"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -16,
+          64,
+          -16
+        ],
+        "max": [
+          16,
+          76,
+          16
+        ],
+        "id": "minecraft:air"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": 15,
+        "dim": 0
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/scoreboard objectives add cw_uses minecraft.custom:constructionwand.use_wand"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    }
+  ],
+  "steps": [
+    {
+      "type": "wait_state",
+      "field": "client.ready",
+      "value": true,
+      "timeout_ms": 15000,
+      "poll_ms": 50
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": null,
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          3
+        ],
+        "max": [
+          2,
+          66,
+          3
+        ],
+        "id": "minecraft:stone_bricks"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          2
+        ],
+        "max": [
+          2,
+          66,
+          2
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode survival @p"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.0 with constructionwand:stone_wand 1"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 20"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.2 with constructionwand:iron_wand 1"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.3 with constructionwand:diamond_wand 1"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.4 with constructionwand:infinity_wand 1"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -0.5
+        ],
+        "yaw": 0,
+        "pitch": 2,
+        "dim": 0
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "b01_preview_3x3.png",
+      "phase": "build"
+    },
+    {
+      "type": "pixel_sanity",
+      "file": "b01_preview_3x3.png",
+      "max_checker_edges": 0,
+      "reject_blank": true
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        65,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -1,
+        64,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        1,
+        66,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        2,
+        65,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 11
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if items entity @p hotbar.0 constructionwand:stone_wand[minecraft:damage=9] run setblock 10 64 10 minecraft:emerald_block"
+      },
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        10,
+        64,
+        10
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "b02_after_3x3_durability.png",
+      "phase": "build"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          1,
+          65,
+          2
+        ],
+        "max": [
+          1,
+          65,
+          2
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "down"
+      },
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "b03_undo_preview_no_outline.png",
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "up"
+      },
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        65,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -1,
+        64,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 19
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if items entity @p hotbar.0 constructionwand:stone_wand[minecraft:damage=9] run setblock 11 64 10 minecraft:emerald_block"
+      },
+      "phase": "undo"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        11,
+        64,
+        10
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.0 with constructionwand:stone_wand[minecraft:damage=129] 1"
+      },
+      "phase": "break"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "break"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 17
+    },
+    {
+      "type": "item_total_eq",
+      "item": "constructionwand:stone_wand",
+      "expected": 0
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          2
+        ],
+        "max": [
+          2,
+          66,
+          2
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:air"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.0 with minecraft:cyan_shulker_box[minecraft:custom_name=\"Brick Crate\",minecraft:container=[{slot:0,item:{id:\"minecraft:stone_bricks\",count:5}},{slot:1,item:{id:\"minecraft:gold_block\",count:3}}]] 1"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.5 with minecraft:red_bundle[minecraft:bundle_contents=[{id:\"minecraft:stone_bricks\",count:4}]] 1"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 2
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 6
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "b04_shulker_bundle_preview.png",
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        65,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -1,
+        64,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        1,
+        66,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        2,
+        65,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if items entity @p inventory.0 minecraft:cyan_shulker_box[minecraft:custom_name=\"Brick Crate\"] run setblock 12 64 10 minecraft:emerald_block"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if items entity @p inventory.0 minecraft:cyan_shulker_box[minecraft:container=[{slot:1,item:{id:\"minecraft:gold_block\",count:3}}]] run setblock 13 64 10 minecraft:emerald_block"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        12,
+        64,
+        10
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        13,
+        64,
+        10
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if items entity @p hotbar.2 constructionwand:iron_wand[minecraft:damage=9] run setblock 14 64 10 minecraft:emerald_block"
+      },
+      "phase": "containers"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        14,
+        64,
+        10
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          2
+        ],
+        "max": [
+          2,
+          66,
+          2
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "offhand"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.0 with constructionwand:stone_wand 1"
+      },
+      "phase": "offhand"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p weapon.offhand with minecraft:oak_planks 10"
+      },
+      "phase": "offhand"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      },
+      "phase": "offhand"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "offhand"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        65,
+        2
+      ],
+      "block": "minecraft:oak_planks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        65,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:oak_planks",
+      "expected": 1
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p weapon.offhand with minecraft:air"
+      },
+      "phase": "offhand"
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "b05_offhand_oak.png",
+      "phase": "offhand"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          2
+        ],
+        "max": [
+          2,
+          66,
+          2
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "unbreaking"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.3 with constructionwand:diamond_wand[minecraft:enchantments={\"minecraft:unbreaking\":3}] 1"
+      },
+      "phase": "unbreaking"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 15"
+      },
+      "phase": "unbreaking"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 3
+      },
+      "phase": "unbreaking"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "unbreaking"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 0
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -2,
+        64,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        2,
+        66,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute unless items entity @p hotbar.3 constructionwand:diamond_wand[minecraft:damage=15] run setblock 15 64 10 minecraft:emerald_block"
+      },
+      "phase": "unbreaking"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        15,
+        64,
+        10
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -6,
+          64,
+          3
+        ],
+        "max": [
+          -4,
+          66,
+          5
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -5 64 4 minecraft:oak_log[axis=x]"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -6 64 4 minecraft:oak_stairs[facing=east,half=top,shape=straight]"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock -4 64 4 minecraft:oak_slab[type=double]"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:oak_log 8"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.6 with minecraft:oak_stairs 8"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.7 with minecraft:oak_slab 8"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 4
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -4.5,
+          64,
+          2.2
+        ],
+        "yaw": 0,
+        "pitch": 16,
+        "dim": 0
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -5,
+        65,
+        4
+      ],
+      "block": "minecraft:oak_log",
+      "props": {
+        "axis": "x"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -5.5,
+          64,
+          1.5
+        ],
+        "yaw": 0,
+        "pitch": 20,
+        "dim": 0
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -6,
+        64,
+        3
+      ],
+      "block": "minecraft:oak_stairs",
+      "props": {
+        "facing": "east",
+        "half": "top"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -3.5,
+          64,
+          1.5
+        ],
+        "yaw": 0,
+        "pitch": 28,
+        "dim": 0
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -4,
+        64,
+        3
+      ],
+      "block": "minecraft:oak_slab",
+      "props": {
+        "type": "bottom"
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -4.5,
+          64,
+          2
+        ],
+        "yaw": 0,
+        "pitch": -60,
+        "dim": 0
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "down"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "up"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "dir"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": "com.marrow.mc264.MarrowScreen",
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 215,
+        "y": 230,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      },
+      "phase": "dir"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": null,
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          -4.5,
+          64,
+          1.5
+        ],
+        "yaw": 0,
+        "pitch": 2,
+        "dim": 0
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        -5,
+        65,
+        3
+      ],
+      "block": "minecraft:oak_log",
+      "props": {
+        "axis": "z"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "b06_directional.png",
+      "phase": "dir"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          5,
+          63,
+          2
+        ],
+        "max": [
+          7,
+          63,
+          4
+        ],
+        "id": "minecraft:dirt"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          6,
+          63,
+          3
+        ],
+        "max": [
+          6,
+          63,
+          3
+        ],
+        "id": "minecraft:grass_block"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          5,
+          64,
+          2
+        ],
+        "max": [
+          7,
+          65,
+          4
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 6 64 4 minecraft:short_grass"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:dirt 20"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.6 with minecraft:air"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.7 with minecraft:air"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          6.5,
+          64,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": 30,
+        "dim": 0
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "scroll",
+        "dy": -1
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "scroll",
+        "dy": -1
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "scroll",
+        "dy": -1
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        64,
+        2
+      ],
+      "block": "minecraft:dirt"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        64,
+        3
+      ],
+      "block": "minecraft:dirt"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        64,
+        4
+      ],
+      "block": "minecraft:dirt"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        5,
+        64,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        7,
+        64,
+        3
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:dirt",
+      "expected": 17
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          5,
+          64,
+          2
+        ],
+        "max": [
+          7,
+          64,
+          4
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "scroll",
+        "dy": -1
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        5,
+        64,
+        3
+      ],
+      "block": "minecraft:dirt"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        64,
+        3
+      ],
+      "block": "minecraft:dirt"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        7,
+        64,
+        3
+      ],
+      "block": "minecraft:dirt"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        6,
+        64,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          6.5,
+          64,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": -60,
+        "dim": 0
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "down"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "up"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "modes"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": "com.marrow.mc264.MarrowScreen",
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 215,
+        "y": 180,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 425,
+        "y": 130,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 425,
+        "y": 230,
+        "button": 0,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "Escape",
+        "action": "tap"
+      },
+      "phase": "modes"
+    },
+    {
+      "type": "wait_state",
+      "field": "client.screen_class",
+      "value": null,
+      "timeout_ms": 6000,
+      "poll_ms": 50
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          5,
+          64,
+          2
+        ],
+        "max": [
+          7,
+          64,
+          4
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/setblock 7 64 4 minecraft:short_grass"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 10"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.6 with minecraft:cobblestone 10"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          6.5,
+          64,
+          0.5
+        ],
+        "yaw": 0,
+        "pitch": 30,
+        "dim": 0
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        7,
+        64,
+        4
+      ],
+      "block": "minecraft:short_grass"
+    },
+    {
+      "method": "GET",
+      "path": "/screenshot?stage=final",
+      "expect_status": 200,
+      "expect_content_type": "image/png",
+      "save": "b07_random_and_no_replace.png",
+      "phase": "modes"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          2
+        ],
+        "max": [
+          2,
+          66,
+          2
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "guards"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/summon minecraft:cow 1.5 64 2.5 {NoAI:1b,Silent:1b}"
+      },
+      "phase": "guards"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 20"
+      },
+      "phase": "guards"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 2
+      },
+      "phase": "guards"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -0.5
+        ],
+        "yaw": 0,
+        "pitch": 2,
+        "dim": 0
+      },
+      "phase": "guards"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 6
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "guards"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        65,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        1,
+        64,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/kill @e[type=minecraft:cow]"
+      },
+      "phase": "guards"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 2
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          2
+        ],
+        "max": [
+          4,
+          66,
+          3
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          0,
+          64,
+          2
+        ],
+        "max": [
+          4,
+          64,
+          2
+        ],
+        "id": "minecraft:stone_bricks"
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 20"
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/worldborder center 0.0 0.0"
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/worldborder set 6"
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          -0.5
+        ],
+        "yaw": 0,
+        "pitch": 24,
+        "dim": 0
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 8
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        64,
+        1
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        2,
+        64,
+        1
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        3,
+        64,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        4,
+        64,
+        1
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/worldborder set 59999968"
+      },
+      "phase": "border"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 3
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.0 with constructionwand:stone_wand 1"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 2"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          -2,
+          64,
+          1
+        ],
+        "max": [
+          4,
+          66,
+          3
+        ],
+        "id": "minecraft:air"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "fill_blocks",
+        "min": [
+          0,
+          64,
+          3
+        ],
+        "max": [
+          1,
+          64,
+          3
+        ],
+        "id": "minecraft:stone_bricks"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "teleport",
+        "pos": [
+          0.5,
+          64,
+          0.2
+        ],
+        "yaw": 0,
+        "pitch": 24,
+        "dim": 0
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 0
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.2 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.3 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.4 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.5 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.6 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.7 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.8 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.0 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.1 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.2 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.3 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.4 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.5 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.6 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.7 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.8 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.9 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.10 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.11 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.12 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.13 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.14 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.15 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.16 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.17 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.18 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.19 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.20 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.21 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.22 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.23 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.24 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.25 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p inventory.26 with minecraft:stick 64"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "down"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "down"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ControlLeft",
+        "action": "up"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "key",
+        "key": "ShiftLeft",
+        "action": "up"
+      },
+      "phase": "overflow"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        64,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        1,
+        64,
+        2
+      ],
+      "block": "minecraft:air"
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 2
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/kill @e[type=minecraft:item]"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/clear @p"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/gamemode creative @p"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.0 with constructionwand:stone_wand 1"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/item replace entity @p hotbar.1 with minecraft:stone_bricks 1"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "select_hotbar",
+        "slot": 0
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "click",
+        "x": 320,
+        "y": 180,
+        "button": 1,
+        "action": "tap",
+        "space": "gui"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "frames": 2
+      }
+    },
+    {
+      "type": "wait_state",
+      "field": "client.synth_queue_len",
+      "value": 0,
+      "timeout_ms": 5000,
+      "poll_ms": 20
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 5
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        0,
+        64,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        1,
+        64,
+        2
+      ],
+      "block": "minecraft:stone_bricks"
+    },
+    {
+      "type": "item_total_eq",
+      "item": "minecraft:stone_bricks",
+      "expected": 1
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if items entity @p hotbar.0 constructionwand:stone_wand[minecraft:damage=0] run setblock 10 64 11 minecraft:emerald_block"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/act",
+      "body": {
+        "type": "cmd",
+        "text": "/execute if score @p cw_uses matches 40.. run setblock 11 64 11 minecraft:emerald_block"
+      },
+      "phase": "creative"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 4
+      }
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        10,
+        64,
+        11
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "type": "block_state",
+      "pos": [
+        11,
+        64,
+        11
+      ],
+      "block": "minecraft:emerald_block"
+    },
+    {
+      "method": "POST",
+      "path": "/wait",
+      "body": {
+        "ticks": 10
+      }
+    }
+  ],
+  "assertions": [
+    {
+      "type": "state_eq",
+      "field": "mc_version",
+      "value": "26.4.1"
+    },
+    {
+      "type": "state_eq",
+      "field": "trap_count",
+      "value": 0
+    },
+    {
+      "type": "state_eq",
+      "field": "quarantined_count",
+      "value": 0
+    }
+  ]
+}

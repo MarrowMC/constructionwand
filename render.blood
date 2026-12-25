@@ -1,15 +1,19 @@
 namespace constructionwand
 
 // Client-side 3D wireframe preview matching upstream `RenderBlockPreview.java`,
-// rendered via `marrow.Gpu.line_draw` with `BEAM_PIXEL_WIDTH`, `VoxelShape`
+// rendered via `marrow.Gpu.line_draw` with `BEAM_PIXEL_WIDTH`, optional
+// `BEAM_NO_DEPTH` (for Angel Core behind-block visibility), `VoxelShape`
 // collision-box outlines, subtle Z-fighting bias, and a zero-allocation
 // cached segment-emission path.
 
-/// Upstream place/destroy preview color: `rgba(0, 0, 0, 0.4)` (`0x00000066` in `0xRRGGBBAA`).
+/// Upstream Construction/Angel preview color: `rgba(0, 0, 0, 0.4)` (`0x00000066` in `0xRRGGBBAA`).
 pub const PREVIEW_COLOR_DEFAULT_RGBA: u32 = 0x0000_0066u32
 
-/// Upstream undo preview color: `rgba(0, 255, 0, 0.4)` (`0x00FF0066` in `0xRRGGBBAA`).
-pub const PREVIEW_COLOR_UNDO_RGBA: u32 = 0x00FF_0066u32
+/// Destruction Core preview color: crisp translucent red (`0xFF202088` in `0xRRGGBBAA`).
+pub const PREVIEW_COLOR_DESTROY_RGBA: u32 = 0xFF20_2088u32
+
+/// Undo preview color: crisp translucent green (`0x00FF0088` in `0xRRGGBBAA`).
+pub const PREVIEW_COLOR_UNDO_RGBA: u32 = 0x00FF_0088u32
 
 /// Screen-space line thickness in physical pixels (`BEAM_PIXEL_WIDTH`).
 pub const PREVIEW_LINE_WIDTH_PX: f32 = 2.0f32
@@ -49,6 +53,8 @@ pub struct PreviewCache {
     pub pos: BlockPos
     /// Cached target face.
     pub face: u8
+    /// Cached upper-half hit flag (for `PLAYER` mode slab/stair preview updates).
+    pub hit_upper: bool
     /// Cached wand item hash.
     pub wand_hash: u64
     /// Cached wand `meta_id`.
@@ -77,6 +83,7 @@ pub fn PreviewCache.new() -> PreviewCache {
         dim: 0i32,
         pos: BlockPos { x: 0i32, y: 0i32, z: 0i32 },
         face: 0u8,
+        hit_upper: false,
         wand_hash: 0u64,
         wand_meta: 0u32,
         offhand_hash: 0u64,
@@ -113,6 +120,14 @@ pub fn PreviewCache.set_undo_blocks(mut c: PreviewCache, move positions: Vec<Blo
         let p: BlockPos = c.undo_blocks[i]
         c.undo_boxes.push(unit_preview_box(p, PREVIEW_Z_BIAS))
         i += 1u64
+    }
+}
+
+/// Returns the wireframe preview color (`0xRRGGBBAA`) for `core`.
+pub fn preview_color_for_core(core: CoreKind) -> u32 {
+    match core {
+        .Destruction => PREVIEW_COLOR_DESTROY_RGBA,
+        _ => PREVIEW_COLOR_DEFAULT_RGBA,
     }
 }
 
@@ -171,9 +186,8 @@ pub fn collect_snapshot_boxes(snapshots: [Snapshot], mut out: Vec<PreviewBox>) n
     }
 }
 
-/// Fills `out` (which must already have capacity `>= boxes.len() * 12` for zero-alloc reuse)
-/// with 12 camera-relative `BeamSegment` edges per `PreviewBox`.
-/// `rgba` is canonical `0xRRGGBBAA` (converted via `marrow.pack_rgba_le` for `RGBA8_UNORM`).
+/// Fills `out` (preallocated to `>= boxes.len() * 12` for zero-alloc reuse) with 12
+/// depth-tested camera-relative `BeamSegment` edges per `PreviewBox`.
 pub fn fill_wireframe_segments(
     boxes: [PreviewBox],
     cam_x: f64,
@@ -183,8 +197,29 @@ pub fn fill_wireframe_segments(
     width_px: f32,
     mut out: Vec<marrow.BeamSegment>,
 ) {
+    fill_wireframe_segments_ex(boxes, cam_x, cam_y, cam_z, rgba, width_px, false, mut out)
+}
+
+/// Fills `out` with 12 camera-relative `BeamSegment` edges per `PreviewBox`, optionally
+/// disabling depth testing (`BEAM_NO_DEPTH`) for occluded previews such as Angel Core behind-block.
+/// `rgba` is canonical `0xRRGGBBAA` (converted via `marrow.pack_rgba_le` for `RGBA8_UNORM`).
+pub fn fill_wireframe_segments_ex(
+    boxes: [PreviewBox],
+    cam_x: f64,
+    cam_y: f64,
+    cam_z: f64,
+    rgba: u32,
+    width_px: f32,
+    no_depth: bool,
+    mut out: Vec<marrow.BeamSegment>,
+) {
     out.clear()
     let col_le: u32 = marrow.pack_rgba_le(rgba)
+    let flags: u16 = if no_depth {
+        marrow.BEAM_PIXEL_WIDTH | marrow.BEAM_NO_DEPTH
+    } else {
+        marrow.BEAM_PIXEL_WIDTH
+    }
     let n: u64 = if boxes.len() > MAX_PREVIEW_BOXES { MAX_PREVIEW_BOXES } else { boxes.len() }
     let i: u64 = 0u64
     while i < n {
@@ -196,20 +231,20 @@ pub fn fill_wireframe_segments(
         let y1: f32 = (b.max_y - cam_y).to_f32()
         let z1: f32 = (b.max_z - cam_z).to_f32()
         // Bottom 4 edges
-        rnd_push_edge(mut out, x0, y0, z0, x1, y0, z0, col_le, width_px)
-        rnd_push_edge(mut out, x1, y0, z0, x1, y0, z1, col_le, width_px)
-        rnd_push_edge(mut out, x1, y0, z1, x0, y0, z1, col_le, width_px)
-        rnd_push_edge(mut out, x0, y0, z1, x0, y0, z0, col_le, width_px)
+        rnd_push_edge(mut out, x0, y0, z0, x1, y0, z0, col_le, width_px, flags)
+        rnd_push_edge(mut out, x1, y0, z0, x1, y0, z1, col_le, width_px, flags)
+        rnd_push_edge(mut out, x1, y0, z1, x0, y0, z1, col_le, width_px, flags)
+        rnd_push_edge(mut out, x0, y0, z1, x0, y0, z0, col_le, width_px, flags)
         // Top 4 edges
-        rnd_push_edge(mut out, x0, y1, z0, x1, y1, z0, col_le, width_px)
-        rnd_push_edge(mut out, x1, y1, z0, x1, y1, z1, col_le, width_px)
-        rnd_push_edge(mut out, x1, y1, z1, x0, y1, z1, col_le, width_px)
-        rnd_push_edge(mut out, x0, y1, z1, x0, y1, z0, col_le, width_px)
+        rnd_push_edge(mut out, x0, y1, z0, x1, y1, z0, col_le, width_px, flags)
+        rnd_push_edge(mut out, x1, y1, z0, x1, y1, z1, col_le, width_px, flags)
+        rnd_push_edge(mut out, x1, y1, z1, x0, y1, z1, col_le, width_px, flags)
+        rnd_push_edge(mut out, x0, y1, z1, x0, y1, z0, col_le, width_px, flags)
         // Vertical 4 edges
-        rnd_push_edge(mut out, x0, y0, z0, x0, y1, z0, col_le, width_px)
-        rnd_push_edge(mut out, x1, y0, z0, x1, y1, z0, col_le, width_px)
-        rnd_push_edge(mut out, x1, y0, z1, x1, y1, z1, col_le, width_px)
-        rnd_push_edge(mut out, x0, y0, z1, x0, y1, z1, col_le, width_px)
+        rnd_push_edge(mut out, x0, y0, z0, x0, y1, z0, col_le, width_px, flags)
+        rnd_push_edge(mut out, x1, y0, z0, x1, y1, z0, col_le, width_px, flags)
+        rnd_push_edge(mut out, x1, y0, z1, x1, y1, z1, col_le, width_px, flags)
+        rnd_push_edge(mut out, x0, y0, z1, x0, y1, z1, col_le, width_px, flags)
         i += 1u64
     }
 }
@@ -223,6 +258,7 @@ pub fn preview_cache_matches(
     offhand_hash: u64,
     opts: WandOptions,
 ) -> bool {
+    let upper: bool = hit.hit_y > 0.5f32
     cache.valid
         && cache.is_block
         && hit.is_block
@@ -230,6 +266,7 @@ pub fn preview_cache_matches(
         && cache.dim == hit.dim
         && cache.pos == hit.pos
         && cache.face == hit.face
+        && (opts.direction == .Target || cache.hit_upper == upper)
         && cache.wand_hash == wand_hash
         && cache.wand_meta == wand_meta
         && cache.offhand_hash == offhand_hash
@@ -246,6 +283,7 @@ priv fn rnd_push_edge(
     z1: f32,
     col_le: u32,
     width_px: f32,
+    flags: u16,
 ) {
     out.push(marrow.BeamSegment {
         rel_start: [x0, y0, z0],
@@ -254,6 +292,6 @@ priv fn rnd_push_edge(
         glow_or_dash: 0.0f32,
         rgba_start: col_le,
         rgba_end: col_le,
-        uv_flags: [marrow.BEAM_PIXEL_WIDTH, 0u16, 0u16, 0u16],
+        uv_flags: [flags, 0u16, 0u16, 0u16],
     })
 }

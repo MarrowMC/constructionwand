@@ -540,6 +540,142 @@ pub fn eval_wand_upgrade_recipe(
     (move out, new_meta)
 }
 
+
+/// Reads the full canonical `MCP1` patch for `meta_id` from the host via `WorldRead.component_read`.
+/// Returns `.Some(empty_patch)` for `META_ID_EMPTY`, and `.None` on unknown/invalid/oversized IDs.
+pub fn read_host_mcp1(meta_id: u32) -> Option<Vec<u8>> needs { marrow.WorldRead } {
+    if meta_id == component.META_ID_EMPTY {
+        return .Some(component.empty_patch_bytes())
+    }
+    if meta_id == marrow.META_ID_INVALID {
+        return .None
+    }
+    let stack_buf: [u8; 1024] = [0u8; 1024]
+    let n: i64 = marrow.WorldRead.component_read(meta_id, 0u64, mut stack_buf)
+    if n <= 0i64 || n.to_u64() > component.MAX_PATCH_BYTES {
+        return .None
+    }
+    let need: u64 = n.to_u64()
+    if need <= 1024u64 {
+        let out: Vec<u8> = Vec.with_capacity<u8>(need)
+        let i: u64 = 0u64
+        while i < need {
+            out.push(stack_buf[i])
+            i += 1u64
+        }
+        return .Some(move out)
+    }
+    let big: Vec<u8> = Vec.filled<u8>(need, 0u8)
+    let n2: i64 = marrow.WorldRead.component_read(meta_id, 0u64, mut big.view_of_mut())
+    if n2 != n {
+        return .None
+    }
+    .Some(move big)
+}
+
+/// Reads `WandOptions` for a live host `meta_id` (works on both client and server hooks,
+/// for both JVM-originated and Blood-originated `meta_id`s).
+pub fn read_wand_options_live(meta_id: u32) -> WandOptions needs { marrow.WorldRead } {
+    if meta_id == component.META_ID_EMPTY || meta_id == marrow.META_ID_INVALID {
+        return WandOptions.default()
+    }
+    match read_host_mcp1(meta_id) {
+        .Some(raw) => read_wand_options_from_mcp1(raw.view_of()),
+        .None => WandOptions.default(),
+    }
+}
+
+/// Applies `opts` (and optional `max_damage_override > 0`) onto `base_meta_id`, preserving every
+/// sibling component losslessly (damage, enchantments, repair cost, styled custom name, unbreakable,
+/// and other mods' `custom_data`), and synchronously interns the result via `WorldWrite.component_merge`.
+/// Returns `.None` if `base_meta_id` cannot be read or the merged patch is rejected (fail closed).
+pub fn intern_wand_options_live(
+    base_meta_id: u32,
+    opts: WandOptions,
+    max_damage_override: u32,
+) -> Option<u32> needs { marrow.WorldRead, marrow.WorldWrite } {
+    let .Some(base_bytes) = read_host_mcp1(base_meta_id) else { return .None }
+    let .Some(with_opts) = write_wand_options_to_mcp1(base_bytes.view_of(), opts) else { return .None }
+    let final_bytes: Vec<u8> = if max_damage_override > 0u32 {
+        let .Some(p) = component.decode_patch(with_opts.view_of()) else { return .None }
+        let md_raw: Vec<u8> = component.encode_i32_payload(max_damage_override.to_i32())
+        p.set_key(component.KEY_MAX_DAMAGE, md_raw.view_of())
+        let .Some(enc) = component.encode_patch_checked(p) else { return .None }
+        enc
+    } else {
+        with_opts
+    }
+    if component.is_empty_canonical_patch(final_bytes.view_of()) {
+        return .Some(component.META_ID_EMPTY)
+    }
+    let mid: u32 = marrow.WorldWrite.component_merge(component.META_ID_EMPTY, final_bytes.view_of())
+    if mid == marrow.META_ID_INVALID {
+        return .None
+    }
+    .Some(mid)
+}
+
+/// Evaluates `RecipeWandUpgrade` live inside `on_craft_eval()` using `WorldRead.component_read`
+/// and synchronous `WorldWrite.component_merge` so durability, enchantments, custom name,
+/// repair cost, previously installed cores, and `WandOptions` are preserved verbatim.
+pub fn eval_wand_upgrade_live(
+    input: marrow.CraftInput,
+    cfg: ServerConfig,
+) -> marrow.CraftOutput needs { marrow.WorldRead, marrow.WorldWrite } {
+    if input.recipe_hash != 0u64 && input.recipe_hash != id_hash_str(RECIPE_WAND_UPGRADE) {
+        return marrow.craft_output_none()
+    }
+    if input.width.to_u32() * input.height.to_u32() < 2u32 {
+        return marrow.craft_output_none()
+    }
+    let wand_slot: Option<marrow.StackHandle> = .None
+    let wand_tier: Option<WandTier> = .None
+    let upgrade: Option<CoreKind> = .None
+    let i: u64 = 0u64
+    while i < input.slots.len() {
+        let st: marrow.StackHandle = input.slots[i]
+        if !marrow.stack_handle_is_empty(st) {
+            let h: u64 = st.key.bits
+            if wand_slot.is_none() && wand_tier_of(h) is .Some(t) {
+                wand_slot = .Some(st)
+                wand_tier = .Some(t)
+            } else if upgrade.is_none() && core_kind_of_item(h) is .Some(c) {
+                upgrade = .Some(c)
+            } else {
+                return marrow.craft_output_none()
+            }
+        }
+        i += 1u64
+    }
+    let .Some(ws) = wand_slot else { return marrow.craft_output_none() }
+    let .Some(tier) = wand_tier else { return marrow.craft_output_none() }
+    let .Some(core) = upgrade else { return marrow.craft_output_none() }
+    if !cfg.props_for(tier).upgradeable {
+        return marrow.craft_output_none()
+    }
+    let in_meta: u32 = (ws.aux_val & 0xFFFF_FFFFu64).to_u32()
+    let .Some(base_bytes) = read_host_mcp1(in_meta) else { return marrow.craft_output_none() }
+    let opts: WandOptions = read_wand_options_from_mcp1(base_bytes.view_of())
+    if !opts.add_core(core) {
+        return marrow.craft_output_none()
+    }
+    let .Some(next_bytes) = write_wand_options_to_mcp1(base_bytes.view_of(), opts) else {
+        return marrow.craft_output_none()
+    }
+    let new_meta: u32 = marrow.WorldWrite.component_merge(component.META_ID_EMPTY, next_bytes.view_of())
+    if new_meta == marrow.META_ID_INVALID {
+        return marrow.craft_output_none()
+    }
+    marrow.CraftOutput {
+        result: marrow.StackHandle {
+            key: ws.key,
+            amount: 1i64,
+            aux_val: new_meta.to_u64(),
+        },
+        remainders: Vec.new<marrow.StackHandle>(),
+    }
+}
+
 priv fn opt_lock_to_u8(l: LockMode) -> u8 {
     match l {
         .Horizontal => 0u8,

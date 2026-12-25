@@ -1,12 +1,25 @@
-// Unofficial Marrow port of Theta-Dev/ConstructionWand (MIT).
+// Unofficial Marrow port of Theta-Dev/ConstructionWand (MIT, v2.12).
 // Not made by, endorsed by, or affiliated with ThetaDev.
 Mod {
     id: "constructionwand"
     name: "Construction Wand (Unofficial Marrow Port)"
     version: "0.0.1"
     side: .Both
-    sdk: "^0.3.6"
+    sdk: "^0.3.7"
     mc: ["26.4.1"]
+    license: "MIT"
+    description: "Place multiple blocks at once, upgrade wands with Angel and Destruction cores, preview in 3D, and undo mistakes. Unofficial Marrow port of Theta-Dev/ConstructionWand (v2.12)."
+    icon: "assets/constructionwand/icon.png"
+    homepage: "https://github.com/MarrowMC/constructionwand"
+    issues: "https://github.com/MarrowMC/constructionwand/issues"
+    repo: "https://github.com/MarrowMC/constructionwand"
+    authors: ["MarrowMC", "ThetaDev"]
+    contributors: [
+        Credit { name: "MarrowMC (unofficial port)", role: "Author", homepage: "https://github.com/MarrowMC/constructionwand" },
+        Credit { name: "ThetaDev (upstream)", role: "Author", homepage: "https://github.com/Theta-Dev/ConstructionWand" },
+        Credit { name: "Upstream Construction Wand translators (see THIRD_PARTY_NOTICES.md)", role: "Contributor", homepage: "https://github.com/Theta-Dev/ConstructionWand" }
+    ]
+    namespaces: ["constructionwand"]
     caps: [.Render, .WorldRead, .WorldWrite, .Input, .Hud, .Assets, .Net]
     hooks: [
         .Init,
@@ -22,7 +35,9 @@ Mod {
         .WorldRenderInstanced,
         .Hud2d,
         .ItemAction,
+        .ItemTooltip,
         .ConfigReload,
+        .CraftEval,
     ]
     deps: []
 }

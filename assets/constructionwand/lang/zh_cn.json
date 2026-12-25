@@ -60,5 +60,6 @@
   "stat.constructionwand.use_wand": "使用建筑手杖所放置的方块",
   "itemGroup.constructionwand.main": "建筑手杖",
   "key.categories.constructionwand": "建筑手杖",
-  "key.constructionwand.opt_key": "OPTKEY"
+  "key.constructionwand.opt_key": "OPTKEY",
+  "key.category.constructionwand.main": "建筑手杖"
 }

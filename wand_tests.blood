@@ -1,6 +1,7 @@
 namespace constructionwand
 
-// Full `marrow.SimHost` gameplay, anti-dupe, hook, and randomized conservation tests.
+// Full `marrow.SimHost` gameplay, anti-dupe, hook, and randomized conservation tests
+// covering all 12 Marrow 0.3.7+/post-0.3.7 SDK primitives.
 
 priv const WT_AIR: u32 = 0u32
 priv const WT_STONE: u32 = 1u32
@@ -17,6 +18,36 @@ priv const WT_LOG_Y: u32 = 11u32
 priv const WT_LOG_X: u32 = 12u32
 priv const WT_LOG_Z: u32 = 13u32
 priv const WT_CHISEL: u32 = 14u32
+priv const WT_REDSTONE_WIRE: u32 = 15u32
+
+priv fn wt_reg_bi(
+    sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
+    state: u32,
+    name: str,
+    block_id: str,
+    item_id: str,
+    is_default: bool,
+    flags: u32,
+    hardness: f32,
+    boxes: [f32],
+) {
+    marrow.sim_register_block_state(sim, state, name, is_default, flags, hardness, boxes)
+    let bh: u64 = id_hash_str(block_id)
+    let ih: u64 = if item_id.is_empty() { 0u64 } else { id_hash_str(item_id) }
+    marrow.sim_set_block_meta(sim, state, .Some(marrow.BlockMeta {
+        block_hash: bh,
+        block_item_hash: ih,
+        clone_item_hash: ih,
+        fluid_hash: 0u64,
+        fluid_bucket_hash: 0u64,
+        host_state_id: state,
+        light_emission: 0u8,
+        flags: 0u8,
+    }))
+    if is_default && ih != 0u64 {
+        marrow.sim_set_item_to_block(sim, ih, state)
+    }
+}
 
 priv fn wt_setup_world(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>) {
     let cube: [f32; 6] = [0.0f32, 0.0f32, 0.0f32, 1.0f32, 1.0f32, 1.0f32]
@@ -25,51 +56,34 @@ priv fn wt_setup_world(sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>) {
     let none: [f32; 0] = []
     let k: u32 = marrow.BLOCK_KNOWN
 
-    marrow.sim_register_block_state(sim, WT_AIR, "minecraft:air", true, k | marrow.BLOCK_REPLACEABLE, 0.0f32, none)
-    marrow.sim_register_block_state(sim, WT_STONE, "minecraft:stone", true, k, 1.5f32, cube)
-    marrow.sim_register_block_state(sim, WT_DIRT, "minecraft:dirt", true, k, 0.5f32, cube)
-    marrow.sim_register_block_state(sim, WT_GRASS, "minecraft:grass_block", true, k, 0.6f32, cube)
-    marrow.sim_register_block_state(sim, WT_COBBLE, "minecraft:cobblestone", true, k, 2.0f32, cube)
-    marrow.sim_register_block_state(sim, WT_BEDROCK, "minecraft:bedrock", true, k, -1.0f32, cube)
-    marrow.sim_register_block_state(sim, WT_CHEST, "minecraft:chest", true, k | marrow.BLOCK_ENTITY, 2.5f32, cube)
-    marrow.sim_register_block_state(sim, WT_WATER, "minecraft:water", true, k | marrow.BLOCK_REPLACEABLE | marrow.BLOCK_FLUID_WATER, 100.0f32, none)
-    marrow.sim_register_block_state(sim, WT_SLAB_BOT, "minecraft:oak_slab[type=bottom,waterlogged=false]", true, k, 2.0f32, bot)
-    marrow.sim_register_block_state(sim, WT_SLAB_TOP, "minecraft:oak_slab[type=top,waterlogged=false]", false, k, 2.0f32, top)
-    marrow.sim_register_block_state(sim, WT_SLAB_DBL, "minecraft:oak_slab[type=double,waterlogged=false]", false, k, 2.0f32, cube)
-    marrow.sim_register_block_state(sim, WT_LOG_Y, "minecraft:oak_log[axis=y]", true, k, 2.0f32, cube)
-    marrow.sim_register_block_state(sim, WT_LOG_X, "minecraft:oak_log[axis=x]", false, k, 2.0f32, cube)
-    marrow.sim_register_block_state(sim, WT_LOG_Z, "minecraft:oak_log[axis=z]", false, k, 2.0f32, cube)
-    marrow.sim_register_block_state(sim, WT_CHISEL, "chiselsandbits:chiseled", true, k | marrow.BLOCK_ENTITY, 1.0f32, cube)
+    wt_reg_bi(sim, WT_AIR, "minecraft:air", "minecraft:air", "", true, k | marrow.BLOCK_REPLACEABLE, 0.0f32, none)
+    wt_reg_bi(sim, WT_STONE, "minecraft:stone", "minecraft:stone", "minecraft:stone", true, k, 1.5f32, cube)
+    wt_reg_bi(sim, WT_DIRT, "minecraft:dirt", "minecraft:dirt", "minecraft:dirt", true, k, 0.5f32, cube)
+    wt_reg_bi(sim, WT_GRASS, "minecraft:grass_block", "minecraft:grass_block", "minecraft:grass_block", true, k, 0.6f32, cube)
+    wt_reg_bi(sim, WT_COBBLE, "minecraft:cobblestone", "minecraft:cobblestone", "minecraft:cobblestone", true, k, 2.0f32, cube)
+    wt_reg_bi(sim, WT_BEDROCK, "minecraft:bedrock", "minecraft:bedrock", "minecraft:bedrock", true, k, -1.0f32, cube)
+    wt_reg_bi(sim, WT_CHEST, "minecraft:chest", "minecraft:chest", "minecraft:chest", true, k | marrow.BLOCK_ENTITY, 2.5f32, cube)
+    wt_reg_bi(sim, WT_WATER, "minecraft:water", "minecraft:water", "", true, k | marrow.BLOCK_REPLACEABLE | marrow.BLOCK_FLUID_WATER, 100.0f32, none)
+    wt_reg_bi(sim, WT_SLAB_BOT, "minecraft:oak_slab[type=bottom,waterlogged=false]", "minecraft:oak_slab", "minecraft:oak_slab", true, k, 2.0f32, bot)
+    wt_reg_bi(sim, WT_SLAB_TOP, "minecraft:oak_slab[type=top,waterlogged=false]", "minecraft:oak_slab", "minecraft:oak_slab", false, k, 2.0f32, top)
+    wt_reg_bi(sim, WT_SLAB_DBL, "minecraft:oak_slab[type=double,waterlogged=false]", "minecraft:oak_slab", "minecraft:oak_slab", false, k, 2.0f32, cube)
+    wt_reg_bi(sim, WT_LOG_Y, "minecraft:oak_log[axis=y]", "minecraft:oak_log", "minecraft:oak_log", true, k, 2.0f32, cube)
+    wt_reg_bi(sim, WT_LOG_X, "minecraft:oak_log[axis=x]", "minecraft:oak_log", "minecraft:oak_log", false, k, 2.0f32, cube)
+    wt_reg_bi(sim, WT_LOG_Z, "minecraft:oak_log[axis=z]", "minecraft:oak_log", "minecraft:oak_log", false, k, 2.0f32, cube)
+    wt_reg_bi(sim, WT_CHISEL, "chiselsandbits:chiseled", "chiselsandbits:chiseled", "chiselsandbits:chiseled", true, k | marrow.BLOCK_ENTITY, 1.0f32, cube)
+    // Mismatched BlockItem ID: minecraft:redstone <-> minecraft:redstone_wire.
+    wt_reg_bi(sim, WT_REDSTONE_WIRE, "minecraft:redstone_wire", "minecraft:redstone_wire", "minecraft:redstone", true, k, 0.0f32, none)
 
-    let items: [str; 12] = [
-        "minecraft:air",
-        "minecraft:stone",
-        "minecraft:dirt",
-        "minecraft:grass_block",
-        "minecraft:cobblestone",
-        "minecraft:bedrock",
-        "minecraft:chest",
-        "minecraft:oak_slab",
-        "minecraft:oak_log",
-        "chiselsandbits:chiseled",
-        "minecraft:stick",
-        "constructionwand:stone_wand",
-    ]
-    let blocks: [str; 11] = [
-        "minecraft:air",
-        "minecraft:stone",
-        "minecraft:dirt",
-        "minecraft:grass_block",
-        "minecraft:cobblestone",
-        "minecraft:bedrock",
-        "minecraft:chest",
-        "minecraft:water",
-        "minecraft:oak_slab",
-        "minecraft:oak_log",
-        "chiselsandbits:chiseled",
-    ]
-    marrow.sim_set_registry_ids(sim, id_hash_str("minecraft:item"), items)
-    marrow.sim_set_registry_ids(sim, id_hash_str("minecraft:block"), blocks)
+    marrow.sim_set_block_sounds(sim, WT_STONE, .Some(marrow.BlockSounds {
+        place_hash: id_hash_str("minecraft:block.stone.place"),
+        break_hash: id_hash_str("minecraft:block.stone.break"),
+        step_hash: id_hash_str("minecraft:block.stone.step"),
+        hit_hash: id_hash_str("minecraft:block.stone.hit"),
+        fall_hash: id_hash_str("minecraft:block.stone.fall"),
+        volume: 1.0f32,
+        pitch: 0.8f32,
+    }))
+
     provide { marrow.SimHost(sim) } {
         let cx: i32 = -4i32
         while cx <= 4i32 {
@@ -118,8 +132,25 @@ priv fn wt_held(tier: WandTier, slot: u16) -> HeldWand {
     }
 }
 
-priv fn wt_count_inv(pid: u32, id: str, meta: component.ComponentInternTable) -> u32 needs { marrow.WorldRead } {
-    count_player_item(pid, false, id_hash_str(id), id, meta)
+priv fn wt_hit(x: i32, y: i32, z: i32, face: u8, hy: f32) -> HitInfo {
+    hit_block(0i32, BlockPos { x: x, y: y, z: z }, face, 0.5f32, hy, 0.5f32)
+}
+
+priv fn wt_set_wand_details(
+    sim: std.sync.Shared<std.sync.Mutex<marrow.SimState>>,
+    pid: u32,
+    slot: u16,
+    dmg: u32,
+    max_dmg: u32,
+) {
+    let no_ench: [marrow.ItemEnchantment; 0] = []
+    let no_str: [str; 0] = []
+    let det = marrow.sim_item_details_new(1u32, dmg, max_dmg, 0u64, 0u32, "Wand", "", no_ench, no_str, "", "", no_str)
+    marrow.sim_set_player_item_details(sim, pid, slot, move det)
+}
+
+priv fn wt_count_inv(pid: u32, id: str) -> u32 needs { marrow.WorldRead } {
+    count_player_item(pid, false, id_hash_str(id))
 }
 
 test "construction_bfs_locks_match_replace_offhand_and_collision" {
@@ -128,8 +159,6 @@ test "construction_bfs_locks_match_replace_offhand_and_collision" {
     let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -4.5f64 })
     provide { marrow.SimHost(sim) } {
         let cat: BlockCatalog = BlockCatalog.new()
-        cat.ensure_loaded()
-        let meta: component.ComponentInternTable = component.ComponentInternTable.new_blood_range()
         let cfg: ServerConfig = ServerConfig.default()
 
         // 5x5 stone wall at z=0, x=-2..=2, y=64..=68.
@@ -143,150 +172,200 @@ test "construction_bfs_locks_match_replace_offhand_and_collision" {
             x += 1i32
         }
         assert marrow.WorldWrite.set_player_slot(1u32, 0u16, wt_held(.Stone, 0u16).stack)
+        wt_set_wand_details(sim, 1u32, 0u16, 0u32, 131u32)
         assert marrow.WorldWrite.set_player_slot(1u32, 1u16, wt_stack("minecraft:stone", 64i64, 0u32))
 
         let pctx: PlayerCtx = wt_pctx(1u32, 0.5f64, 64.0f64, -4.5f64, false)
-        let hit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 0i32, y: 66i32, z: 0i32 }, face: FACE_NORTH, hit_frac_y: 0.25f64 }
+        let hit: HitInfo = wt_hit(0i32, 66i32, 0i32, FACE_NORTH, 0.25f32)
         let opts: WandOptions = WandOptions.default()
 
         // Stone wand capped at 9 on 5x5 wall.
-        let j_stone: WandJob = plan_wand_job(pctx, hit, wt_held(.Stone, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_stone.snapshots.len() == 9u64
+        assert plan_wand_job(pctx, hit, wt_held(.Stone, 0u16), opts, cfg, mut cat, 1u64).snapshots.len() == 9u64
 
         // Iron wand places all 25 on 5x5 wall.
         assert marrow.WorldWrite.set_player_slot(1u32, 0u16, wt_held(.Iron, 0u16).stack)
-        let j_iron: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_iron.snapshots.len() == 25u64
+        wt_set_wand_details(sim, 1u32, 0u16, 0u32, 250u32)
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.len() == 25u64
 
-        // Horizontal lock -> 5 blocks (same y=66).
+        // Locks: Horizontal=5, Vertical=5, NorthSouth on NORTH face=0.
         opts.lock = .Horizontal
-        let j_h: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_h.snapshots.len() == 5u64
-        // Vertical lock -> 5 blocks (same x=0).
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.len() == 5u64
         opts.lock = .Vertical
-        let j_v: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_v.snapshots.len() == 5u64
-        // NorthSouth lock on vertical NORTH face -> 0 blocks (matches upstream).
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.len() == 5u64
         opts.lock = .NorthSouth
-        let j_ns: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_ns.snapshots.is_empty()
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.is_empty()
 
-        // Replace flag: put water at (1, 66, -1).
+        // Replace flag: water at (1, 66, -1).
         opts.lock = .Horizontal
         marrow.WorldWrite.set_block(0i32, 1i32, 66i32, -1i32, WT_WATER)
         opts.replace = false
-        let j_nr: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_nr.snapshots.len() == 3u64 // x=0, -1, -2 (blocked by water at x=1)
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.len() == 3u64
         opts.replace = true
-        let j_r: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_r.snapshots.len() == 5u64
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.len() == 5u64
 
-        // Entity collision: player standing at (0.5, 65.5, -0.5) overlaps (0, 66, -1).
+        // Entity collision: player overlapping (0, 66, -1).
         let p_close: PlayerCtx = wt_pctx(1u32, 0.5f64, 65.5f64, -0.5f64, false)
-        let j_col: WandJob = plan_wand_job(p_close, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_col.snapshots.is_empty()
+        assert plan_wand_job(p_close, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.is_empty()
 
-        // Offhand override: cobblestone in slot 40 places cobblestone on stone wall!
+        // player_may_interact guard (world border / spawn protection): deny (-2, 66, -1).
+        marrow.sim_deny_interact(sim, 0i32, -2i32, 66i32, -1i32)
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.len() == 4u64
+
+        // Offhand override: cobblestone in slot 40 places cobblestone & damages wand by 3!
         assert marrow.WorldWrite.set_player_slot(1u32, SLOT_OFFHAND, wt_stack("minecraft:cobblestone", 3i64, 0u32))
-        let j_off: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_off.snapshots.len() == 3u64
-        assert j_off.snapshots[0u64].state_id == WT_COBBLE
-        let out_off: JobOutcome = execute_wand_job(j_off, pctx, cfg, mut cat, mut meta)
-        assert out_off.executed.len() == 3u64
-        assert out_off.durability_cost == 3u32
-        assert wt_count_inv(1u32, "minecraft:cobblestone", meta) == 0u32
-        assert wt_count_inv(1u32, "minecraft:stone", meta) == 64u32
+        let j_off: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64)
+        assert j_off.snapshots.len() == 3u64 && j_off.snapshots[0u64].state_id == WT_COBBLE
+        let out_off: JobOutcome = execute_wand_job(j_off, pctx, cfg, mut cat)
+        assert out_off.executed.len() == 3u64 && out_off.durability_cost == 3u32 && !out_off.wand_broke
+        assert wt_count_inv(1u32, "minecraft:cobblestone") == 0u32
+        assert wt_count_inv(1u32, "minecraft:stone") == 64u32
+        assert remaining_durability(1u32, 0u16, .Iron, cfg) == 247u32
 
         // Blacklisted TE (chiselsandbits) cannot be placed.
         assert marrow.WorldWrite.set_player_slot(1u32, SLOT_OFFHAND, wt_stack("chiselsandbits:chiseled", 5i64, 0u32))
-        let hit2: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 0i32, y: 64i32, z: 0i32 }, face: FACE_NORTH, hit_frac_y: 0.25f64 }
-        let j_te: WandJob = plan_wand_job(pctx, hit2, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, 1u64)
-        assert j_te.snapshots.is_empty()
+        let hit2: HitInfo = wt_hit(0i32, 64i32, 0i32, FACE_NORTH, 0.25f32)
+        assert plan_wand_job(pctx, hit2, wt_held(.Iron, 0u16), opts, cfg, mut cat, 1u64).snapshots.is_empty()
         assert marrow.WorldWrite.set_player_slot(1u32, SLOT_OFFHAND, marrow.stack_handle_empty())
+
+        // Mismatched BlockItem mapping: minecraft:redstone_wire -> minecraft:redstone.
+        marrow.WorldWrite.set_block(0i32, 5i32, 60i32, 5i32, WT_REDSTONE_WIRE)
+        assert marrow.WorldWrite.set_player_slot(1u32, 2u16, wt_stack("minecraft:redstone", 4i64, 0u32))
+        let rhit: HitInfo = wt_hit(5i32, 60i32, 5i32, FACE_EAST, 0.1f32)
+        let jr: WandJob = plan_wand_job(pctx, rhit, wt_held(.Iron, 0u16), WandOptions.default(), cfg, mut cat, 1u64)
+        assert jr.snapshots.len() == 1u64 && jr.snapshots[0u64].state_id == WT_REDSTONE_WIRE
+        assert jr.snapshots[0u64].item_hash == id_hash_str("minecraft:redstone")
 
         // Diagonal 8-neighbor connectivity on floor + MatchMode Exact/Similar/Any.
         marrow.WorldWrite.set_block(0i32, 10i32, 60i32, 10i32, WT_DIRT)
         marrow.WorldWrite.set_block(0i32, 11i32, 60i32, 11i32, WT_GRASS)
         marrow.WorldWrite.set_block(0i32, 12i32, 60i32, 12i32, WT_STONE)
-        let fhit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 10i32, y: 60i32, z: 10i32 }, face: FACE_UP, hit_frac_y: 1.0f64 }
+        let fhit: HitInfo = wt_hit(10i32, 60i32, 10i32, FACE_UP, 1.0f32)
         let pc: PlayerCtx = wt_pctx(1u32, 10.5f64, 61.0f64, 7.5f64, true)
         let mo: WandOptions = WandOptions.default()
         mo.match_mode = .Exact
-        assert plan_wand_job(pc, fhit, wt_held(.Iron, 0u16), mo, cfg, mut cat, meta, 1u64).snapshots.len() == 1u64
+        assert plan_wand_job(pc, fhit, wt_held(.Iron, 0u16), mo, cfg, mut cat, 1u64).snapshots.len() == 1u64
         mo.match_mode = .Similar
-        assert plan_wand_job(pc, fhit, wt_held(.Iron, 0u16), mo, cfg, mut cat, meta, 1u64).snapshots.len() == 2u64
+        assert plan_wand_job(pc, fhit, wt_held(.Iron, 0u16), mo, cfg, mut cat, 1u64).snapshots.len() == 2u64
         mo.match_mode = .Any
-        assert plan_wand_job(pc, fhit, wt_held(.Iron, 0u16), mo, cfg, mut cat, meta, 1u64).snapshots.len() == 3u64
+        assert plan_wand_job(pc, fhit, wt_held(.Iron, 0u16), mo, cfg, mut cat, 1u64).snapshots.len() == 3u64
 
-        // Target vs Player direction on oak_log.
+        // Target vs Player direction on oak_log (and Creative uses 0 durability!).
         marrow.WorldWrite.set_block(0i32, 20i32, 60i32, 20i32, WT_LOG_X)
-        let lhit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 20i32, y: 60i32, z: 20i32 }, face: FACE_UP, hit_frac_y: 1.0f64 }
+        let lhit: HitInfo = wt_hit(20i32, 60i32, 20i32, FACE_UP, 1.0f32)
         let lo: WandOptions = WandOptions.default()
         lo.direction = .Target
-        let jt: WandJob = plan_wand_job(pc, lhit, wt_held(.Iron, 0u16), lo, cfg, mut cat, meta, 1u64)
+        let jt: WandJob = plan_wand_job(pc, lhit, wt_held(.Iron, 0u16), lo, cfg, mut cat, 1u64)
         assert jt.snapshots.len() == 1u64 && jt.snapshots[0u64].state_id == WT_LOG_X
         lo.direction = .Player
-        let jp: WandJob = plan_wand_job(pc, lhit, wt_held(.Iron, 0u16), lo, cfg, mut cat, meta, 1u64)
+        let jp: WandJob = plan_wand_job(pc, lhit, wt_held(.Iron, 0u16), lo, cfg, mut cat, 1u64)
         assert jp.snapshots.len() == 1u64 && jp.snapshots[0u64].state_id == WT_LOG_Y
+        let cout: JobOutcome = execute_wand_job(jp, pc, cfg, mut cat)
+        assert cout.executed.len() == 1u64 && cout.durability_cost == 0u32
+        assert remaining_durability(1u32, 0u16, .Iron, cfg) == 247u32
     }
     marrow.sim_close(move sim)
 }
 
-test "take_order_and_tagged_stack_protection_and_rollback" {
+test "take_order_shulker_bundle_loot_guard_and_rollback" {
     let sim = marrow.sim_new()
     wt_setup_world(sim)
     let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -4.5f64 })
     provide { marrow.SimHost(sim) } {
-        let meta: component.ComponentInternTable = component.ComponentInternTable.new_blood_range()
-        let sh_raw: Vec<u8> = t_make_shulker_mcp1([(0i32, "minecraft:stone", 2i32, false)], "")
-        let .Some(sh_mid) = meta.intern_canonical(sh_raw.view_of()) else { assert false; return }
+        let stone_h: u64 = id_hash_str("minecraft:stone")
         let sh_hash: u64 = id_hash_str("minecraft:shulker_box")
-        let sh_st: marrow.StackHandle = marrow.StackHandle { key: resource.key_from_bits(sh_hash), amount: 1i64, aux_val: sh_mid.to_u64() }
+        let bun_hash: u64 = id_hash_str("minecraft:red_bundle")
 
-        // Slot 10 (main loose): 2, Slot 11 (main shulker): 2, Slot 2 (hotbar shulker): 2,
-        // Slot 1 (hotbar loose): 2, Slot 40 (offhand loose): 2, Slot 12 (tagged stone): 5 (MUST NOT TOUCH).
+        let c_slot: marrow.ContainerSlot = marrow.ContainerSlot {
+            slot: 0u16,
+            flags: 0u16,
+            count: 2u32,
+            item_hash: stone_h,
+            meta_id: 0u32,
+            damage: 0u32,
+            max_damage: 0u32,
+            pad0: 0u32,
+        }
+        let c_tagged: marrow.ContainerSlot = marrow.ContainerSlot {
+            slot: 1u16,
+            flags: 0u16,
+            count: 9u32,
+            item_hash: stone_h,
+            meta_id: 55u32, // renamed/tagged inside shulker: must be ignored!
+            damage: 0u32,
+            max_damage: 0u32,
+            pad0: 0u32,
+        }
+        let sh_info: marrow.ItemContainerInfo = marrow.ItemContainerInfo {
+            flags: marrow.CONTAINER_INFO_HAS_CONTAINER,
+            slot_count: 27u32,
+            non_empty_count: 2u32,
+            selected_index: -1i32,
+            loot_table_bytes: 0u32,
+            custom_data_bytes: 0u32,
+        }
+        let bun_info: marrow.ItemContainerInfo = marrow.ItemContainerInfo {
+            flags: marrow.CONTAINER_INFO_HAS_BUNDLE,
+            slot_count: 1u32,
+            non_empty_count: 1u32,
+            selected_index: -1i32,
+            loot_table_bytes: 0u32,
+            custom_data_bytes: 0u32,
+        }
+        let loot_info: marrow.ItemContainerInfo = marrow.ItemContainerInfo {
+            flags: marrow.CONTAINER_INFO_HAS_CONTAINER | marrow.CONTAINER_INFO_HAS_LOOT_TABLE,
+            slot_count: 27u32,
+            non_empty_count: 1u32,
+            selected_index: -1i32,
+            loot_table_bytes: 16u32,
+            custom_data_bytes: 0u32,
+        }
+        marrow.sim_set_item_container(sim, 101u32, sh_info, [c_slot, c_tagged], "")
+        marrow.sim_set_item_container(sim, 102u32, bun_info, [c_slot], "")
+        marrow.sim_set_item_container(sim, 103u32, loot_info, [c_slot], "minecraft:chests/simple_dungeon")
+
+        // 10 (main loose): 2, 11 (main shulker): 2 (+9 tagged), 2 (hotbar bundle): 2,
+        // 1 (hotbar loose): 2, 40 (offhand loose): 2, 12 (tagged stone): 5, 13 (loot shulker): ignored!
         assert marrow.WorldWrite.set_player_slot(1u32, 10u16, wt_stack("minecraft:stone", 2i64, 0u32))
-        assert marrow.WorldWrite.set_player_slot(1u32, 11u16, sh_st)
-        assert marrow.WorldWrite.set_player_slot(1u32, 2u16, sh_st)
+        assert marrow.WorldWrite.set_player_slot(1u32, 11u16, marrow.StackHandle { key: resource.key_from_bits(sh_hash), amount: 1i64, aux_val: 101u64 })
+        assert marrow.WorldWrite.set_player_slot(1u32, 2u16, marrow.StackHandle { key: resource.key_from_bits(bun_hash), amount: 1i64, aux_val: 102u64 })
         assert marrow.WorldWrite.set_player_slot(1u32, 1u16, wt_stack("minecraft:stone", 2i64, 0u32))
         assert marrow.WorldWrite.set_player_slot(1u32, SLOT_OFFHAND, wt_stack("minecraft:stone", 2i64, 0u32))
         assert marrow.WorldWrite.set_player_slot(1u32, 12u16, wt_stack("minecraft:stone", 5i64, 99u32))
+        assert marrow.WorldWrite.set_player_slot(1u32, 13u16, marrow.StackHandle { key: resource.key_from_bits(sh_hash), amount: 1i64, aux_val: 103u64 })
 
-        let stone_h: u64 = id_hash_str("minecraft:stone")
-        assert count_player_item(1u32, false, stone_h, "minecraft:stone", meta) == 10u32
+        assert count_player_item(1u32, false, stone_h) == 10u32
 
-        // Take 2 -> drains slot 10 (main loose) first.
-        let (r1, _): (u32, bool) = take_player_items(1u32, false, stone_h, "minecraft:stone", 2u32, mut meta)
-        assert r1 == 0u32 && marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 10u16))
-        // Take 2 -> drains slot 11 (main shulker) next.
-        let (r2, _): (u32, bool) = take_player_items(1u32, false, stone_h, "minecraft:stone", 2u32, mut meta)
-        assert r2 == 0u32 && stack_meta_id(marrow.WorldRead.player_slot_get(1u32, 11u16)) == 0u32
-        // Take 2 -> drains slot 2 (hotbar shulker) before hotbar loose.
-        let (r3, _): (u32, bool) = take_player_items(1u32, false, stone_h, "minecraft:stone", 2u32, mut meta)
-        assert r3 == 0u32 && stack_meta_id(marrow.WorldRead.player_slot_get(1u32, 2u16)) == 0u32
+        // 1. Main loose
+        assert take_player_items(1u32, false, stone_h, 2u32) == 0u32
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 10u16))
+        // 2. Main shulker (via player_slot_container_extract)
+        assert take_player_items(1u32, false, stone_h, 2u32) == 0u32
+        assert count_player_item(1u32, false, stone_h) == 6u32
+        // 3. Hotbar bundle before hotbar loose
+        assert take_player_items(1u32, false, stone_h, 2u32) == 0u32
         assert marrow.WorldRead.player_slot_get(1u32, 1u16).amount == 2i64
-        // Take 2 -> drains slot 1 (hotbar loose).
-        let (r4, _): (u32, bool) = take_player_items(1u32, false, stone_h, "minecraft:stone", 2u32, mut meta)
-        assert r4 == 0u32 && marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 1u16))
-        // Take 2 -> drains slot 40 (offhand loose); tagged slot 12 stays untouched at 5!
-        let (r5, _): (u32, bool) = take_player_items(1u32, false, stone_h, "minecraft:stone", 2u32, mut meta)
-        assert r5 == 0u32 && marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, SLOT_OFFHAND))
+        // 4. Hotbar loose
+        assert take_player_items(1u32, false, stone_h, 2u32) == 0u32
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 1u16))
+        // 5. Offhand loose; tagged slot 12 and loot shulker 13 untouched!
+        assert take_player_items(1u32, false, stone_h, 2u32) == 0u32
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, SLOT_OFFHAND))
         assert marrow.WorldRead.player_slot_get(1u32, 12u16).amount == 5i64
+        assert take_player_items(1u32, false, stone_h, 1u32) == 1u32
 
-        // Atomic rollback if inventory is emptied between plan and execute.
+        // No-op / rollback if inventory emptied between plan and execute.
         let cat: BlockCatalog = BlockCatalog.new()
-        cat.ensure_loaded()
         let cfg: ServerConfig = ServerConfig.default()
         marrow.WorldWrite.set_block(0i32, 0i32, 64i32, 0i32, WT_STONE)
         marrow.WorldWrite.set_block(0i32, 0i32, 64i32, -1i32, WT_WATER)
         assert marrow.WorldWrite.set_player_slot(1u32, 0u16, wt_held(.Stone, 0u16).stack)
         assert marrow.WorldWrite.set_player_slot(1u32, 1u16, wt_stack("minecraft:stone", 1i64, 0u32))
         let pctx: PlayerCtx = wt_pctx(1u32, 0.5f64, 64.0f64, -4.5f64, false)
-        let hit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 0i32, y: 64i32, z: 0i32 }, face: FACE_NORTH, hit_frac_y: 0.25f64 }
-        let job: WandJob = plan_wand_job(pctx, hit, wt_held(.Stone, 0u16), WandOptions.default(), cfg, mut cat, meta, 1u64)
+        let hit: HitInfo = wt_hit(0i32, 64i32, 0i32, FACE_NORTH, 0.25f32)
+        let job: WandJob = plan_wand_job(pctx, hit, wt_held(.Stone, 0u16), WandOptions.default(), cfg, mut cat, 1u64)
         assert job.snapshots.len() == 1u64
         assert marrow.WorldWrite.set_player_slot(1u32, 1u16, marrow.stack_handle_empty())
-        let out: JobOutcome = execute_wand_job(job, pctx, cfg, mut cat, mut meta)
+        let out: JobOutcome = execute_wand_job(job, pctx, cfg, mut cat)
         assert out.executed.is_empty()
         assert marrow.WorldRead.get_block(0i32, 0i32, 64i32, -1i32) == WT_WATER
     }
@@ -299,8 +378,6 @@ test "angel_and_destruction_cores_and_anti_dupe_undo" {
     let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -4.5f64 })
     provide { marrow.SimHost(sim) } {
         let cat: BlockCatalog = BlockCatalog.new()
-        cat.ensure_loaded()
-        let meta: component.ComponentInternTable = component.ComponentInternTable.new_blood_range()
         let cfg: ServerConfig = ServerConfig.default()
         let hist: UndoHistory = UndoHistory.new()
         let pkey: PlayerKey = PlayerKey { hi: 1u64, lo: 2u64 }
@@ -314,25 +391,22 @@ test "angel_and_destruction_cores_and_anti_dupe_undo" {
         assert ao.add_core(.Angel)
         assert ao.set_value_str(.Cores, "constructionwand:core_angel")
         let pctx: PlayerCtx = wt_pctx(1u32, 0.5f64, 64.0f64, -4.5f64, false)
-        let hit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 0i32, y: 64i32, z: 0i32 }, face: FACE_NORTH, hit_frac_y: 0.25f64 }
-        let ja: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, meta, 1u64)
+        let hit: HitInfo = wt_hit(0i32, 64i32, 0i32, FACE_NORTH, 0.25f32)
+        let ja: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, 1u64)
         assert ja.snapshots.len() == 1u64 && ja.snapshots[0u64].pos == BlockPos { x: 0i32, y: 64i32, z: 2i32 }
-        // 3-thick wall exceeds iron angel limit=2.
         marrow.WorldWrite.set_block(0i32, 0i32, 64i32, 2i32, WT_STONE)
-        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, meta, 1u64).snapshots.is_empty()
-        // Diamond angel limit=8 reaches z=3.
-        assert plan_wand_job(pctx, hit, wt_held(.Diamond, 0u16), ao, cfg, mut cat, meta, 1u64).snapshots[0u64].pos == BlockPos { x: 0i32, y: 64i32, z: 3i32 }
+        assert plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, 1u64).snapshots.is_empty()
+        assert plan_wand_job(pctx, hit, wt_held(.Diamond, 0u16), ao, cfg, mut cat, 1u64).snapshots[0u64].pos == BlockPos { x: 0i32, y: 64i32, z: 3i32 }
 
-        // Angel mid-air: requires offhand block; blocked when fall_distance > 10 in Survival.
+        // Angel mid-air + fall_distance > 10 guard.
         assert marrow.WorldWrite.set_player_slot(1u32, SLOT_OFFHAND, wt_stack("minecraft:stone", 2i64, 0u32))
-        let air_hit: HitInfo = HitInfo { is_block: false, dim: 0i32, pos: BlockPos { x: 0i32, y: 64i32, z: -5i32 }, face: FACE_SOUTH, hit_frac_y: 0.25f64 }
-        let ja_air: WandJob = plan_wand_job(pctx, air_hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, meta, 1u64)
-        assert ja_air.snapshots.len() == 1u64
+        let air_hit: HitInfo = HitInfo { is_block: false, dim: 0i32, pos: BlockPos { x: 0i32, y: 64i32, z: -5i32 }, face: FACE_SOUTH, hit_x: 0.5f32, hit_y: 0.25f32, hit_z: 0.5f32 }
+        assert plan_wand_job(pctx, air_hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, 1u64).snapshots.len() == 1u64
         let p_fall: PlayerCtx = pctx
         p_fall.fall_distance = 10.5f32
-        assert plan_wand_job(p_fall, air_hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, meta, 1u64).snapshots.is_empty()
+        assert plan_wand_job(p_fall, air_hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, 1u64).snapshots.is_empty()
         cfg.angel_falling = true
-        assert plan_wand_job(p_fall, air_hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, meta, 1u64).snapshots.len() == 1u64
+        assert plan_wand_job(p_fall, air_hit, wt_held(.Iron, 0u16), ao, cfg, mut cat, 1u64).snapshots.len() == 1u64
         cfg.angel_falling = false
         assert marrow.WorldWrite.set_player_slot(1u32, SLOT_OFFHAND, marrow.stack_handle_empty())
 
@@ -340,31 +414,29 @@ test "angel_and_destruction_cores_and_anti_dupe_undo" {
         marrow.WorldWrite.set_block(0i32, 10i32, 64i32, 0i32, WT_STONE)
         marrow.WorldWrite.set_block(0i32, 11i32, 64i32, 0i32, WT_STONE)
         marrow.WorldWrite.set_block(0i32, 12i32, 64i32, 0i32, WT_STONE)
-        marrow.WorldWrite.set_block(0i32, 12i32, 64i32, -1i32, WT_COBBLE) // occludes (12,64,0)
+        marrow.WorldWrite.set_block(0i32, 12i32, 64i32, -1i32, WT_COBBLE)
         marrow.WorldWrite.set_block(0i32, 9i32, 64i32, 0i32, WT_BEDROCK)
         marrow.WorldWrite.set_block(0i32, 10i32, 65i32, 0i32, WT_CHEST)
         let do_opts: WandOptions = WandOptions.default()
         assert do_opts.add_core(.Destruction)
         assert do_opts.set_value_str(.Cores, "constructionwand:core_destruction")
         do_opts.match_mode = .Any
-        let dhit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 10i32, y: 64i32, z: 0i32 }, face: FACE_NORTH, hit_frac_y: 0.25f64 }
-        let jd: WandJob = plan_wand_job(pctx, dhit, wt_held(.Iron, 0u16), do_opts, cfg, mut cat, meta, 1u64)
+        let dhit: HitInfo = wt_hit(10i32, 64i32, 0i32, FACE_NORTH, 0.25f32)
+        let jd: WandJob = plan_wand_job(pctx, dhit, wt_held(.Iron, 0u16), do_opts, cfg, mut cat, 1u64)
         assert jd.snapshots.len() == 2u64
-        let dout: JobOutcome = execute_wand_job(jd, pctx, cfg, mut cat, mut meta)
+        let dout: JobOutcome = execute_wand_job(jd, pctx, cfg, mut cat)
         assert dout.executed.len() == 2u64
         assert marrow.WorldRead.get_block(0i32, 10i32, 64i32, 0i32) == WT_AIR
         assert marrow.WorldRead.get_block(0i32, 9i32, 64i32, 0i32) == WT_BEDROCK
         assert marrow.WorldRead.get_block(0i32, 10i32, 65i32, 0i32) == WT_CHEST
         assert marrow.WorldRead.get_block(0i32, 12i32, 64i32, 0i32) == WT_STONE
-        assert wt_count_inv(1u32, "minecraft:stone", meta) == 10u32 // voided, not added!
+        assert wt_count_inv(1u32, "minecraft:stone") == 10u32
         hist.add(pkey, 1u32, 0i32, move dout.executed, cfg.undo_history)
         let _ = hist.set_active_and_collect(pkey, 1u32, 0i32, true)
 
-        // Block one destroyed spot with cobble -> undo MUST refuse all-or-nothing.
         marrow.WorldWrite.set_block(0i32, 11i32, 64i32, 0i32, WT_COBBLE)
         assert !hist.undo(pkey, pctx, BlockPos { x: 10i32, y: 64i32, z: 0i32 }, mut cat)
         assert marrow.WorldRead.get_block(0i32, 10i32, 64i32, 0i32) == WT_AIR
-        // Clear it -> undo restores both!
         marrow.WorldWrite.set_block(0i32, 11i32, 64i32, 0i32, WT_AIR)
         assert hist.undo(pkey, pctx, BlockPos { x: 10i32, y: 64i32, z: 0i32 }, mut cat)
         assert marrow.WorldRead.get_block(0i32, 10i32, 64i32, 0i32) == WT_STONE
@@ -375,74 +447,173 @@ test "angel_and_destruction_cores_and_anti_dupe_undo" {
         marrow.WorldWrite.set_block(0i32, 21i32, 60i32, 0i32, WT_GRASS)
         marrow.WorldWrite.set_block(0i32, 22i32, 60i32, 0i32, WT_GRASS)
         assert marrow.WorldWrite.set_player_slot(1u32, 2u16, wt_stack("minecraft:grass_block", 3i64, 0u32))
-        let ghit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 20i32, y: 60i32, z: 0i32 }, face: FACE_UP, hit_frac_y: 1.0f64 }
-        let jg: WandJob = plan_wand_job(pctx, ghit, wt_held(.Iron, 0u16), WandOptions.default(), cfg, mut cat, meta, 1u64)
-        let gout: JobOutcome = execute_wand_job(jg, pctx, cfg, mut cat, mut meta)
+        let ghit: HitInfo = wt_hit(20i32, 60i32, 0i32, FACE_UP, 1.0f32)
+        let jg: WandJob = plan_wand_job(pctx, ghit, wt_held(.Iron, 0u16), WandOptions.default(), cfg, mut cat, 1u64)
+        let gout: JobOutcome = execute_wand_job(jg, pctx, cfg, mut cat)
         assert gout.executed.len() == 3u64
-        assert wt_count_inv(1u32, "minecraft:grass_block", meta) == 0u32
+        assert wt_count_inv(1u32, "minecraft:grass_block") == 0u32
         hist.add(pkey, 1u32, 0i32, move gout.executed, cfg.undo_history)
-        marrow.WorldWrite.set_block(0i32, 21i32, 61i32, 0i32, WT_AIR) // mined
-        marrow.WorldWrite.set_block(0i32, 22i32, 61i32, 0i32, WT_DIRT) // swapped to cheaper similar block
-        // Out of range (>= 3) rejected.
+        marrow.WorldWrite.set_block(0i32, 21i32, 61i32, 0i32, WT_AIR)
+        marrow.WorldWrite.set_block(0i32, 22i32, 61i32, 0i32, WT_DIRT)
         assert !hist.undo(pkey, pctx, BlockPos { x: 30i32, y: 61i32, z: 0i32 }, mut cat)
-        // Wrong dim rejected.
         let p_nether: PlayerCtx = pctx
         p_nether.dim = -1i32
         assert !hist.undo(pkey, p_nether, BlockPos { x: 20i32, y: 61i32, z: 0i32 }, mut cat)
-        // Valid undo refunds strictly 1 grass_block and leaves dirt intact.
         assert hist.undo(pkey, pctx, BlockPos { x: 20i32, y: 61i32, z: 0i32 }, mut cat)
-        assert wt_count_inv(1u32, "minecraft:grass_block", meta) == 1u32
+        assert wt_count_inv(1u32, "minecraft:grass_block") == 1u32
         assert marrow.WorldRead.get_block(0i32, 20i32, 61i32, 0i32) == WT_AIR
         assert marrow.WorldRead.get_block(0i32, 22i32, 61i32, 0i32) == WT_DIRT
-        // Second undo fails (already popped).
         assert !hist.undo(pkey, pctx, BlockPos { x: 20i32, y: 61i32, z: 0i32 }, mut cat)
 
         // Creative -> Survival undo MUST refund 0 items.
         let p_cre: PlayerCtx = wt_pctx(1u32, 0.5f64, 64.0f64, -4.5f64, true)
-        let jc: WandJob = plan_wand_job(p_cre, ghit, wt_held(.Iron, 0u16), WandOptions.default(), cfg, mut cat, meta, 1u64)
-        let cout: JobOutcome = execute_wand_job(jc, p_cre, cfg, mut cat, mut meta)
+        let jc: WandJob = plan_wand_job(p_cre, ghit, wt_held(.Iron, 0u16), WandOptions.default(), cfg, mut cat, 1u64)
+        let cout: JobOutcome = execute_wand_job(jc, p_cre, cfg, mut cat)
         assert cout.executed.len() == 2u64
         hist.add(pkey, 1u32, 0i32, move cout.executed, cfg.undo_history)
         assert hist.undo(pkey, pctx, BlockPos { x: 20i32, y: 61i32, z: 0i32 }, mut cat)
-        assert wt_count_inv(1u32, "minecraft:grass_block", meta) == 1u32 // unchanged!
+        assert wt_count_inv(1u32, "minecraft:grass_block") == 1u32
 
         // Single slab merged into double slab is NOT deleted or refunded.
         marrow.WorldWrite.set_block(0i32, 30i32, 60i32, 0i32, WT_SLAB_BOT)
         assert marrow.WorldWrite.set_player_slot(1u32, 3u16, wt_stack("minecraft:oak_slab", 1i64, 0u32))
-        let shit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 30i32, y: 60i32, z: 0i32 }, face: FACE_EAST, hit_frac_y: 0.2f64 }
-        let js: WandJob = plan_wand_job(pctx, shit, wt_held(.Iron, 0u16), WandOptions.default(), cfg, mut cat, meta, 1u64)
-        let sout: JobOutcome = execute_wand_job(js, pctx, cfg, mut cat, mut meta)
+        let shit: HitInfo = wt_hit(30i32, 60i32, 0i32, FACE_EAST, 0.2f32)
+        let js: WandJob = plan_wand_job(pctx, shit, wt_held(.Iron, 0u16), WandOptions.default(), cfg, mut cat, 1u64)
+        let sout: JobOutcome = execute_wand_job(js, pctx, cfg, mut cat)
         assert sout.executed.len() == 1u64 && sout.executed[0u64].is_single_slab
         hist.add(pkey, 1u32, 0i32, move sout.executed, cfg.undo_history)
         marrow.WorldWrite.set_block(0i32, 31i32, 60i32, 0i32, WT_SLAB_DBL)
         assert hist.undo(pkey, pctx, BlockPos { x: 31i32, y: 60i32, z: 0i32 }, mut cat)
         assert marrow.WorldRead.get_block(0i32, 31i32, 60i32, 0i32) == WT_SLAB_DBL
-        assert wt_count_inv(1u32, "minecraft:oak_slab", meta) == 0u32
+        assert wt_count_inv(1u32, "minecraft:oak_slab") == 0u32
     }
     marrow.sim_close(move sim)
 }
 
-test "hooks_lifecycle_net_security_save_reload_and_no_ghost_screen" {
+test "craft_eval_and_item_tooltip_hooks_preserve_siblings" {
+    let sim = marrow.sim_new()
+    wt_setup_world(sim)
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        // Damaged + named Diamond Wand stored as JVM-range meta_id 42.
+        let base: component.ComponentPatch = component.ComponentPatch.new()
+        let dmg_p: Vec<u8> = component.encode_i32_payload(120i32)
+        base.set_key(component.KEY_DAMAGE, dmg_p.view_of())
+        base.set_key(component.KEY_CUSTOM_NAME, "Architect")
+        let base_raw: Vec<u8> = component.encode_patch(base)
+        marrow.sim_set_component_bytes(sim, 42u32, 0u64, base_raw.view_of())
+
+        let slots: Vec<marrow.StackHandle> = Vec.new<marrow.StackHandle>()
+        slots.push(marrow.StackHandle { key: resource.key_from_bits(diamond_wand_hash()), amount: 1i64, aux_val: 42u64 })
+        slots.push(marrow.StackHandle { key: resource.key_from_bits(core_angel_hash()), amount: 1i64, aux_val: 0u64 })
+        marrow.sim_set_craft_input(sim, .Some(marrow.CraftInput {
+            recipe_hash: id_hash_str(RECIPE_WAND_UPGRADE),
+            width: 2u8,
+            height: 1u8,
+            slots: move slots,
+        }))
+        on_craft_eval()
+        let .Some(out) = marrow.sim_take_craft_output(sim) else { assert false; return }
+        assert out.result.key.bits == diamond_wand_hash() && out.result.amount == 1i64
+        let mid: u32 = stack_meta_id(out.result)
+        assert mid != 0u32 && mid != marrow.META_ID_INVALID
+        let .Some(out_raw) = read_host_mcp1(mid) else { assert false; return }
+        let .Some(out_p) = component.decode_patch(out_raw.view_of()) else { assert false; return }
+        assert out_p.has_key(component.KEY_DAMAGE) && out_p.has_key(component.KEY_CUSTOM_NAME)
+        assert read_wand_options_live(mid).has_core(.Angel)
+
+        // Wrong recipe_hash ignored.
+        let s2: Vec<marrow.StackHandle> = Vec.new<marrow.StackHandle>()
+        s2.push(out.result)
+        s2.push(marrow.StackHandle { key: resource.key_from_bits(core_destruction_hash()), amount: 1i64, aux_val: 0u64 })
+        marrow.sim_set_craft_input(sim, .Some(marrow.CraftInput {
+            recipe_hash: id_hash_str("other:recipe"),
+            width: 2u8,
+            height: 1u8,
+            slots: move s2,
+        }))
+        on_craft_eval()
+        assert marrow.sim_take_craft_output(sim).is_none()
+
+        // on_item_tooltip: default (3 lines), Shift (9 lines with Angel Core), HIDE_TOOLTIP (0), NAME (0), core (2).
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            let tc: marrow.TooltipContext = marrow.tooltip_context_empty()
+            tc.item_hash = diamond_wand_hash()
+            tc.meta_id = mid
+            tc.count = 1u32
+            tc.kind = marrow.TOOLTIP_KIND_LINES
+            marrow.sim_set_tooltip_context(mut st, .Some(tc))
+        })
+        on_item_tooltip()
+        let n_def: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| st.tooltip.lines.len())
+        assert n_def == 3u64
+
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            let tc: marrow.TooltipContext = marrow.tooltip_context_empty()
+            tc.item_hash = diamond_wand_hash()
+            tc.meta_id = mid
+            tc.count = 1u32
+            tc.flags = marrow.TOOLTIP_FLAG_SHIFT
+            tc.kind = marrow.TOOLTIP_KIND_LINES
+            marrow.sim_set_tooltip_context(mut st, .Some(tc))
+        })
+        on_item_tooltip()
+        let (n_sh, has_angel): (u64, bool) = std.sync.Shared.with_mutex<marrow.SimState, (u64, bool)>(sim, |mut st: marrow.SimState| {
+            let n: u64 = st.tooltip.lines.len()
+            let ok: bool = n == 9u64 && st.tooltip.lines[8u64].text.contains("Angel Core")
+            (n, ok)
+        })
+        assert n_sh == 9u64 && has_angel
+
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            let tc: marrow.TooltipContext = marrow.tooltip_context_empty()
+            tc.item_hash = core_destruction_hash()
+            tc.count = 1u32
+            tc.kind = marrow.TOOLTIP_KIND_LINES
+            marrow.sim_set_tooltip_context(mut st, .Some(tc))
+        })
+        on_item_tooltip()
+        let n_core: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| st.tooltip.lines.len())
+        assert n_core == 2u64
+
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            let tc: marrow.TooltipContext = marrow.tooltip_context_empty()
+            tc.item_hash = diamond_wand_hash()
+            tc.count = 1u32
+            tc.flags = marrow.TOOLTIP_FLAG_HIDE_TOOLTIP
+            tc.kind = marrow.TOOLTIP_KIND_LINES
+            marrow.sim_set_tooltip_context(mut st, .Some(tc))
+        })
+        on_item_tooltip()
+        let n_hide: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| st.tooltip.lines.len())
+        assert n_hide == 0u64
+
+        on_shutdown()
+    }
+    marrow.sim_close(move sim)
+}
+
+test "hooks_lifecycle_net_actionbar_stats_sounds_fall_and_no_ghost_screen" {
     let sim = marrow.sim_new()
     wt_setup_world(sim)
     let _ = marrow.sim_add_player(sim, 7u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -4.5f64 })
     provide { marrow.SimHost(sim) } {
         on_init()
         assert marrow.WorldWrite.set_player_slot(7u32, 0u16, wt_held(.Diamond, 0u16).stack)
+        wt_set_wand_details(sim, 7u32, 0u16, 0u32, 1561u32)
         assert marrow.WorldWrite.set_player_slot(7u32, 1u16, wt_stack("minecraft:stone", 16i64, 0u32))
         marrow.WorldWrite.set_block(0i32, 0i32, 64i32, 0i32, WT_STONE)
         marrow.WorldWrite.set_block(0i32, 1i32, 64i32, 0i32, WT_STONE)
 
-        // Spoofed uninstalled core C2S packet MUST be rejected.
-        let .Some(spoof) = encode_wand_option("cores", "constructionwand:core_destruction", false) else { assert false; return }
+        // Spoofed uninstalled core, sender 0, and malformed C2S rejected.
+        let .Some(spoof) = encode_wand_option("cores", "constructionwand:core_destruction", true) else { assert false; return }
+        let .Some(valid_lock) = encode_wand_option("lock", "horizontal", true) else { assert false; return }
         marrow.sim_push_packet(sim, net_channel_hash(), 7u32, spoof.view_of())
-        // Valid lock change from sender 0 MUST be rejected.
-        let .Some(valid_lock) = encode_wand_option("lock", "horizontal", false) else { assert false; return }
         marrow.sim_push_packet(sim, net_channel_hash(), 0u32, valid_lock.view_of())
-        // Malformed packet MUST be ignored without trapping.
         marrow.sim_push_packet(sim, net_channel_hash(), 7u32, [0xFFu8, 0x00u8, 0x12u8])
         on_net_c2s()
         assert stack_meta_id(marrow.WorldRead.player_slot_get(7u32, 0u16)) == 0u32
+        assert marrow.sim_player_messages(sim).is_empty()
 
         // Dead player C2S rejected.
         let dead_v: marrow.PlayerVitals = marrow.player_vitals_empty()
@@ -453,7 +624,7 @@ test "hooks_lifecycle_net_security_save_reload_and_no_ghost_screen" {
         on_net_c2s()
         assert stack_meta_id(marrow.WorldRead.player_slot_get(7u32, 0u16)) == 0u32
 
-        // Alive player valid lock change succeeds and interns Blood-range meta_id.
+        // Alive player valid lock change with notify=true updates wand & emits actionbar JSON message!
         let alive_v: marrow.PlayerVitals = marrow.player_vitals_empty()
         alive_v.health = 20.0f32
         alive_v.max_health = 20.0f32
@@ -462,57 +633,69 @@ test "hooks_lifecycle_net_security_save_reload_and_no_ghost_screen" {
         marrow.sim_push_packet(sim, net_channel_hash(), 7u32, valid_lock.view_of())
         on_net_c2s()
         let mid: u32 = stack_meta_id(marrow.WorldRead.player_slot_get(7u32, 0u16))
-        assert mid >= component.BLOOD_META_ID_MIN
+        assert mid != 0u32 && read_wand_options_live(mid).lock == .Horizontal
+        let msgs = marrow.sim_player_messages(sim)
+        assert msgs.len() == 1u64
+        assert (msgs[0u64].kind & marrow.MSG_KIND_MASK) == marrow.MSG_KIND_ACTIONBAR
+        assert msgs[0u64].text.contains("constructionwand.option.lock.horizontal")
 
-        // Save -> reload preserves meta_id and clears any open screen (no ghost screen).
-        on_world_save()
-        if marrow.state_try_claim<std.Box<LiveState>>() is .Ready { lease } {
-            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
-            sl[0u64].client.screen_open = true
-            marrow.state_release<std.Box<LiveState>>(move lease)
-        }
-        on_world_load()
-        if marrow.state_try_claim<std.Box<LiveState>>() is .Ready { lease } {
-            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
-            assert !sl[0u64].client.screen_open
-            let .Some(raw) = sl[0u64].meta.lookup_by_id(mid) else { assert false; return }
-            assert read_wand_options_from_mcp1(raw).lock == .Horizontal
-            marrow.state_release<std.Box<LiveState>>(move lease)
-        }
-
-        // on_item_action places 2 blocks and cancels event.
+        // EV_FLAG_ITEM_STACK_ON_ME is ignored.
         marrow.sim_set_event_context(sim, marrow.EventContext {
-            dim: 0i32,
-            x: 0i32,
-            y: 64i32,
-            z: 0i32,
-            face: FACE_NORTH,
-            hand: 0u8,
-            player_id: 7u32,
-            block_state_id: WT_STONE,
-            item_hash: diamond_wand_hash(),
+            dim: 0i32, x: 0i32, y: 64i32, z: 0i32, face: FACE_NORTH, hand: 0u8,
+            player_id: 7u32, block_state_id: WT_STONE, item_hash: diamond_wand_hash(),
+            flags: marrow.EV_FLAG_ITEM_STACK_ON_ME,
+            ..marrow.event_context_empty()
+        })
+        on_item_action()
+        assert marrow.WorldRead.get_block(0i32, 0i32, 64i32, -1i32) == WT_AIR
+
+        // Re-populate SimHost item details after set_player_slot changed meta_id (live host reads ItemStack directly).
+        wt_set_wand_details(sim, 7u32, 0u16, 0u32, 1561u32)
+        // Real on_item_action places 2 blocks, deducts 2 durability, awards use_wand=2, plays stone place sound!
+        marrow.sim_set_event_hit(sim, .Some(marrow.EventHit { hit_x: 0.5f32, hit_y: 0.25f32, hit_z: 0.0f32, inside: 0u8, valid: 1u8, pad: 0u16 }))
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            dim: 0i32, x: 0i32, y: 64i32, z: 0i32, face: FACE_NORTH, hand: 0u8,
+            player_id: 7u32, block_state_id: WT_STONE, item_hash: diamond_wand_hash(),
             ..marrow.event_context_empty()
         })
         on_item_action()
         assert marrow.WorldRead.get_block(0i32, 0i32, 64i32, -1i32) == WT_STONE
         assert marrow.WorldRead.get_block(0i32, 1i32, 64i32, -1i32) == WT_STONE
         assert marrow.WorldRead.player_slot_get(7u32, 1u16).amount == 14i64
+        assert remaining_durability(7u32, 0u16, .Diamond, ServerConfig.default()) == 1559u32
+        assert marrow.sim_player_stat_total(sim, 7u32, marrow.STAT_CUSTOM, stat_use_wand_hash()) == 2i64
+
+        // Angel Core in-air blocked when live player_fall_distance > 10.
+        let ao: WandOptions = WandOptions.default()
+        assert ao.add_core(.Angel)
+        assert ao.set_value_str(.Cores, "constructionwand:core_angel")
+        let .Some(amid) = intern_wand_options_live(0u32, ao, 0u32) else { assert false; return }
+        assert marrow.WorldWrite.set_player_slot(7u32, 0u16, marrow.StackHandle { key: resource.key_from_bits(diamond_wand_hash()), amount: 1i64, aux_val: amid.to_u64() })
+        assert marrow.WorldWrite.set_player_slot(7u32, SLOT_OFFHAND, wt_stack("minecraft:stone", 2i64, 0u32))
+        marrow.sim_set_player_fall_distance(sim, 7u32, 12.0f32)
+        marrow.sim_set_event_context(sim, marrow.EventContext {
+            dim: 0i32, face: 255u8, hand: 0u8, player_id: 7u32, item_hash: diamond_wand_hash(),
+            ..marrow.event_context_empty()
+        })
+        on_item_action()
+        assert marrow.WorldRead.player_slot_get(7u32, SLOT_OFFHAND).amount == 2i64
+        assert marrow.sim_player_stat_total(sim, 7u32, marrow.STAT_CUSTOM, stat_use_wand_hash()) == 2i64
 
         // on_player_leave clears undo history.
         on_player_leave()
         if marrow.state_try_claim<std.Box<LiveState>>() is .Ready { lease } {
             let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
             assert sl[0u64].server.undo.players.is_empty()
+            sl[0u64].client.screen_open = true
             marrow.state_release<std.Box<LiveState>>(move lease)
         }
 
-        // Corrupt save blob fails closed and still clears screen.
+        // Corrupt save blob fails closed and clears ghost screen.
         assert marrow.Save.save_blob(SAVE_KEY_META, [1u8, 2u8, 3u8])
         on_world_load()
         if marrow.state_try_claim<std.Box<LiveState>>() is .Ready { lease } {
             let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
-            assert sl[0u64].meta.is_empty()
-            assert !sl[0u64].client.screen_open
+            assert sl[0u64].meta.is_empty() && !sl[0u64].client.screen_open
             marrow.state_release<std.Box<LiveState>>(move lease)
         }
 
@@ -522,100 +705,9 @@ test "hooks_lifecycle_net_security_save_reload_and_no_ghost_screen" {
     marrow.sim_close(move sim)
 }
 
-test "randomized_survival_conservation_property" {
+test "client_hooks_input_scroll_cancel_render_outline_and_hud" {
     let sim = marrow.sim_new()
     wt_setup_world(sim)
-    let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -6.5f64 })
-    provide { marrow.SimHost(sim) } {
-        let cat: BlockCatalog = BlockCatalog.new()
-        cat.ensure_loaded()
-        let meta: component.ComponentInternTable = component.ComponentInternTable.new_blood_range()
-        let cfg: ServerConfig = ServerConfig.default()
-        let hist: UndoHistory = UndoHistory.new()
-        let pkey: PlayerKey = PlayerKey { hi: 9u64, lo: 9u64 }
-        let rng: Rng64 = Rng64.new(0xC0DE_2026u64)
-
-        // 4x4 backing stone wall at z=0, x=0..4, y=64..68.
-        let bx: i32 = 0i32
-        while bx < 4i32 {
-            let by: i32 = 64i32
-            while by < 68i32 {
-                marrow.WorldWrite.set_block(0i32, bx, by, 0i32, WT_STONE)
-                by += 1i32
-            }
-            bx += 1i32
-        }
-
-        let initial_stone: u32 = 50u32
-        let initial_cobble: u32 = 50u32
-        assert marrow.WorldWrite.set_player_slot(1u32, 0u16, wt_held(.Iron, 0u16).stack)
-        assert marrow.WorldWrite.set_player_slot(1u32, 1u16, wt_stack("minecraft:stone", 25i64, 0u32))
-        assert marrow.WorldWrite.set_player_slot(1u32, 10u16, wt_stack("minecraft:stone", 25i64, 0u32))
-        assert marrow.WorldWrite.set_player_slot(1u32, 2u16, wt_stack("minecraft:cobblestone", 50i64, 0u32))
-
-        let mined_stone: u32 = 0u32
-        let mined_cobble: u32 = 0u32
-        let pctx: PlayerCtx = wt_pctx(1u32, 0.5f64, 64.0f64, -6.5f64, false)
-
-        let step: u32 = 0u32
-        while step < 80u32 {
-            let act: u32 = rng.next_bound(4u32)
-            let tx: i32 = rng.next_bound(4u32).to_i32()
-            let ty: i32 = 64i32 + rng.next_bound(4u32).to_i32()
-            if act == 0u32 || act == 1u32 {
-                // Place at z=-1 (either ordered or random mode).
-                let opts: WandOptions = WandOptions.default()
-                opts.random = act == 1u32
-                let lk: u32 = rng.next_bound(3u32)
-                opts.lock = if lk == 0u32 { .NoLock } else if lk == 1u32 { .Horizontal } else { .Vertical }
-                let hit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: tx, y: ty, z: 0i32 }, face: FACE_NORTH, hit_frac_y: 0.25f64 }
-                let job: WandJob = plan_wand_job(pctx, hit, wt_held(.Iron, 0u16), opts, cfg, mut cat, meta, rng.next_u64())
-                let out: JobOutcome = execute_wand_job(job, pctx, cfg, mut cat, mut meta)
-                if !out.executed.is_empty() {
-                    hist.add(pkey, 1u32, 0i32, move out.executed, cfg.undo_history)
-                }
-            } else if act == 2u32 {
-                // Simulate player mining one placed block at z=-1.
-                let cur: u32 = marrow.WorldRead.get_block(0i32, tx, ty, -1i32)
-                if cur == WT_STONE {
-                    marrow.WorldWrite.set_block(0i32, tx, ty, -1i32, WT_AIR)
-                    mined_stone += 1u32
-                } else if cur == WT_COBBLE {
-                    marrow.WorldWrite.set_block(0i32, tx, ty, -1i32, WT_AIR)
-                    mined_cobble += 1u32
-                }
-            } else {
-                // Undo!
-                let _ = hist.set_active_and_collect(pkey, 1u32, 0i32, true)
-                let _ = hist.undo(pkey, pctx, BlockPos { x: tx, y: ty, z: -1i32 }, mut cat)
-            }
-
-            // Verify exact conservation after EVERY single step.
-            let w_stone: u32 = 0u32
-            let w_cobble: u32 = 0u32
-            let cx: i32 = 0i32
-            while cx < 4i32 {
-                let cy: i32 = 64i32
-                while cy < 68i32 {
-                    let b: u32 = marrow.WorldRead.get_block(0i32, cx, cy, -1i32)
-                    if b == WT_STONE { w_stone += 1u32 }
-                    else if b == WT_COBBLE { w_cobble += 1u32 }
-                    cy += 1i32
-                }
-                cx += 1i32
-            }
-            assert wt_count_inv(1u32, "minecraft:stone", meta) + w_stone + mined_stone == initial_stone
-            assert wt_count_inv(1u32, "minecraft:cobblestone", meta) + w_cobble + mined_cobble == initial_cobble
-            step += 1u32
-        }
-    }
-    marrow.sim_close(move sim)
-}
-
-test "client_hooks_input_scroll_cancel_render_and_hud" {
-    let sim = marrow.sim_new()
-    wt_setup_world(sim)
-    // Add local player (id 0 is LOCAL_PLAYER_ID in SimHost).
     let _ = marrow.sim_add_player(sim, marrow.LOCAL_PLAYER_ID, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -3.5f64 })
     provide { marrow.SimHost(sim) } {
         on_init()
@@ -626,7 +718,6 @@ test "client_hooks_input_scroll_cancel_render_and_hud" {
         marrow.WorldWrite.set_block(0i32, 0i32, 64i32, 0i32, WT_STONE)
         marrow.WorldWrite.set_block(0i32, 1i32, 64i32, 0i32, WT_STONE)
 
-        // Target block (0, 64, 0) NORTH face and verify wireframe preview emits 24 segments (2 blocks * 12).
         let v: marrow.PlayerVitals = marrow.player_vitals_empty()
         v.health = 20.0f32
         v.game_mode = marrow.GAME_MODE_SURVIVAL
@@ -640,22 +731,16 @@ test "client_hooks_input_scroll_cancel_render_and_hud" {
         v.target_face = FACE_NORTH
         marrow.sim_set_player_vitals(sim, marrow.LOCAL_PLAYER_ID, .Some(v))
         marrow.sim_set_camera_pose(sim, marrow.CameraPose {
-            x: 0.5f64,
-            y: 65.62f64,
-            z: -3.5f64,
-            yaw: 0.0f32,
-            pitch: 0.0f32,
-            partial_tick: 0.0f32,
-            dim: 0i32,
-            pad: 0u64,
+            x: 0.5f64, y: 65.62f64, z: -3.5f64, yaw: 0.0f32, pitch: 0.0f32,
+            partial_tick: 0.0f32, dim: 0i32, pad: 0u64,
         })
         on_world_render_instanced()
-        let seg_count: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| {
+        let (seg_count, outline_on): (u64, bool) = std.sync.Shared.with_mutex<marrow.SimState, (u64, bool)>(sim, |mut st: marrow.SimState| {
             let n: u64 = if st.beam_draws.is_empty() { 0u64 } else { st.beam_draws[0u64].segments.len() }
             st.beam_draws.clear()
-            n
+            (n, marrow.sim_camera_ctrl_outline_hidden(st.cam_ctrl))
         })
-        assert seg_count == 24u64
+        assert seg_count == 24u64 && outline_on
 
         // S2C PacketUndoBlocks -> green preview while Sneak + OPTKEY held.
         let upkt: Vec<u8> = encode_undo_blocks([BlockPos { x: 0i32, y: 64i32, z: -1i32 }])
@@ -691,7 +776,7 @@ test "client_hooks_input_scroll_cancel_render_and_hud" {
         })
         assert cancelled && sent_n >= 1u64
 
-        // Sneak + OPTKEY + RMB in air opens ScreenWand; preview hidden while open; Escape closes.
+        // Sneak + OPTKEY + RMB in air opens ScreenWand; preview hidden AND vanilla outline restored!
         v.target_kind = marrow.TARGET_NONE
         marrow.sim_set_player_vitals(sim, marrow.LOCAL_PLAYER_ID, .Some(v))
         std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
@@ -702,8 +787,10 @@ test "client_hooks_input_scroll_cancel_render_and_hud" {
         assert marrow.Ui.gui_screen_open() && marrow.Ui.gui_screen_id() == SCREEN_ID_WAND.to_u32()
         on_hud_2d()
         on_world_render_instanced()
-        let hidden_n: u64 = std.sync.Shared.with_mutex<marrow.SimState, u64>(sim, |mut st: marrow.SimState| st.beam_draws.len())
-        assert hidden_n == 0u64
+        let (hidden_n, outline_after): (u64, bool) = std.sync.Shared.with_mutex<marrow.SimState, (u64, bool)>(sim, |mut st: marrow.SimState| {
+            (st.beam_draws.len(), marrow.sim_camera_ctrl_outline_hidden(st.cam_ctrl))
+        })
+        assert hidden_n == 0u64 && !outline_after
 
         marrow.sim_tap_key(sim, marrow.KEY_ESCAPE)
         on_input()
@@ -714,14 +801,12 @@ test "client_hooks_input_scroll_cancel_render_and_hud" {
     marrow.sim_close(move sim)
 }
 
-test "durability_cap_and_undo_overflow_drop_and_history_limit" {
+test "durability_break_and_undo_overflow_drop_and_history_limit" {
     let sim = marrow.sim_new()
     wt_setup_world(sim)
     let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -4.5f64 })
     provide { marrow.SimHost(sim) } {
         let cat: BlockCatalog = BlockCatalog.new()
-        cat.ensure_loaded()
-        let meta: component.ComponentInternTable = component.ComponentInternTable.new_blood_range()
         let cfg: ServerConfig = ServerConfig.default()
 
         let x: i32 = 0i32
@@ -732,20 +817,18 @@ test "durability_cap_and_undo_overflow_drop_and_history_limit" {
         assert marrow.WorldWrite.set_player_slot(1u32, 0u16, wt_held(.Stone, 0u16).stack)
         assert marrow.WorldWrite.set_player_slot(1u32, 1u16, wt_stack("minecraft:stone", 20i64, 0u32))
 
-        // Stone wand with 129/131 damage has only 2 durability left -> places at most 2 blocks!
-        let no_ench: [marrow.ItemEnchantment; 0] = []
-        let no_lore: [str; 0] = []
-        let det = marrow.sim_item_details_new(1u32, 129u32, 131u32, 0u64, 0u32, "Stone Wand", "", no_ench, no_lore, "", "", no_lore)
-        marrow.sim_set_player_item_details(sim, 1u32, 0u16, move det)
+        // Stone wand with 129/131 damage has 2 durability left -> places 2 blocks and breaks cleanly!
+        wt_set_wand_details(sim, 1u32, 0u16, 129u32, 131u32)
         let pctx: PlayerCtx = wt_pctx(1u32, 0.5f64, 64.0f64, -4.5f64, false)
-        let hit: HitInfo = HitInfo { is_block: true, dim: 0i32, pos: BlockPos { x: 0i32, y: 64i32, z: 0i32 }, face: FACE_NORTH, hit_frac_y: 0.25f64 }
-        let job: WandJob = plan_wand_job(pctx, hit, wt_held(.Stone, 0u16), WandOptions.default(), cfg, mut cat, meta, 1u64)
+        let hit: HitInfo = wt_hit(0i32, 64i32, 0i32, FACE_NORTH, 0.25f32)
+        let job: WandJob = plan_wand_job(pctx, hit, wt_held(.Stone, 0u16), WandOptions.default(), cfg, mut cat, 1u64)
         assert job.snapshots.len() == 2u64
-        let out: JobOutcome = execute_wand_job(job, pctx, cfg, mut cat, mut meta)
-        assert out.executed.len() == 2u64 && out.durability_cost == 2u32
+        let out: JobOutcome = execute_wand_job(job, pctx, cfg, mut cat)
+        assert out.executed.len() == 2u64 && out.durability_cost == 2u32 && out.wand_broke
+        assert marrow.stack_handle_is_empty(marrow.WorldRead.player_slot_get(1u32, 0u16))
 
-        // Fill every inventory slot 1..36 with sticks so undo MUST drop the 2 refunded stone in-world.
-        let s: u16 = 1u16
+        // Fill every inventory slot 0..36 with sticks so undo MUST drop the 2 refunded stone in-world.
+        let s: u16 = 0u16
         while s < MAIN_INV_END {
             assert marrow.WorldWrite.set_player_slot(1u32, s, wt_stack("minecraft:stick", 64i64, 0u32))
             s += 1u16
@@ -788,6 +871,166 @@ test "durability_cap_and_undo_overflow_drop_and_history_limit" {
         assert hist.players[0u64].entries.len() == 3u64
         assert hist.players[0u64].entries[0u64].snapshots[0u64].pos.x == 1i32
         assert hist.players[0u64].entries[2u64].snapshots[0u64].pos.x == 3i32
+    }
+    marrow.sim_close(move sim)
+}
+
+test "randomized_survival_conservation_property" {
+    let sim = marrow.sim_new()
+    wt_setup_world(sim)
+    let _ = marrow.sim_add_player(sim, 1u32, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -6.5f64 })
+    provide { marrow.SimHost(sim) } {
+        let cat: BlockCatalog = BlockCatalog.new()
+        let cfg: ServerConfig = ServerConfig.default()
+        let hist: UndoHistory = UndoHistory.new()
+        let pkey: PlayerKey = PlayerKey { hi: 9u64, lo: 9u64 }
+        let rng: Rng64 = Rng64.new(0xC0DE_2026u64)
+
+        let bx: i32 = 0i32
+        while bx < 4i32 {
+            let by: i32 = 64i32
+            while by < 68i32 {
+                marrow.WorldWrite.set_block(0i32, bx, by, 0i32, WT_STONE)
+                by += 1i32
+            }
+            bx += 1i32
+        }
+
+        let initial_stone: u32 = 50u32
+        let initial_cobble: u32 = 50u32
+        assert marrow.WorldWrite.set_player_slot(1u32, 0u16, wt_held(.Diamond, 0u16).stack)
+        wt_set_wand_details(sim, 1u32, 0u16, 0u32, 1561u32)
+        assert marrow.WorldWrite.set_player_slot(1u32, 1u16, wt_stack("minecraft:stone", 25i64, 0u32))
+        assert marrow.WorldWrite.set_player_slot(1u32, 10u16, wt_stack("minecraft:stone", 25i64, 0u32))
+        assert marrow.WorldWrite.set_player_slot(1u32, 2u16, wt_stack("minecraft:cobblestone", 50i64, 0u32))
+
+        let mined_stone: u32 = 0u32
+        let mined_cobble: u32 = 0u32
+        let pctx: PlayerCtx = wt_pctx(1u32, 0.5f64, 64.0f64, -6.5f64, false)
+
+        let step: u32 = 0u32
+        while step < 80u32 {
+            let act: u32 = rng.next_bound(4u32)
+            let tx: i32 = rng.next_bound(4u32).to_i32()
+            let ty: i32 = 64i32 + rng.next_bound(4u32).to_i32()
+            if act == 0u32 || act == 1u32 {
+                let opts: WandOptions = WandOptions.default()
+                opts.random = act == 1u32
+                let lk: u32 = rng.next_bound(3u32)
+                opts.lock = if lk == 0u32 { .NoLock } else if lk == 1u32 { .Horizontal } else { .Vertical }
+                let hit: HitInfo = wt_hit(tx, ty, 0i32, FACE_NORTH, 0.25f32)
+                let job: WandJob = plan_wand_job(pctx, hit, wt_held(.Diamond, 0u16), opts, cfg, mut cat, rng.next_u64())
+                let out: JobOutcome = execute_wand_job(job, pctx, cfg, mut cat)
+                if !out.executed.is_empty() {
+                    hist.add(pkey, 1u32, 0i32, move out.executed, cfg.undo_history)
+                }
+            } else if act == 2u32 {
+                let cur: u32 = marrow.WorldRead.get_block(0i32, tx, ty, -1i32)
+                if cur == WT_STONE {
+                    marrow.WorldWrite.set_block(0i32, tx, ty, -1i32, WT_AIR)
+                    mined_stone += 1u32
+                } else if cur == WT_COBBLE {
+                    marrow.WorldWrite.set_block(0i32, tx, ty, -1i32, WT_AIR)
+                    mined_cobble += 1u32
+                }
+            } else {
+                let _ = hist.set_active_and_collect(pkey, 1u32, 0i32, true)
+                let _ = hist.undo(pkey, pctx, BlockPos { x: tx, y: ty, z: -1i32 }, mut cat)
+            }
+
+            let w_stone: u32 = 0u32
+            let w_cobble: u32 = 0u32
+            let cx: i32 = 0i32
+            while cx < 4i32 {
+                let cy: i32 = 64i32
+                while cy < 68i32 {
+                    let b: u32 = marrow.WorldRead.get_block(0i32, cx, cy, -1i32)
+                    if b == WT_STONE { w_stone += 1u32 }
+                    else if b == WT_COBBLE { w_cobble += 1u32 }
+                    cy += 1i32
+                }
+                cx += 1i32
+            }
+            assert wt_count_inv(1u32, "minecraft:stone") + w_stone + mined_stone == initial_stone
+            assert wt_count_inv(1u32, "minecraft:cobblestone") + w_cobble + mined_cobble == initial_cobble
+            step += 1u32
+        }
+    }
+    marrow.sim_close(move sim)
+}
+
+test "preview_colors_no_depth_and_entity_spectator_flags" {
+    let sim = marrow.sim_new()
+    wt_setup_world(sim)
+    let _ = marrow.sim_add_player(sim, marrow.LOCAL_PLAYER_ID, 0i32, marrow.Vec3d { x: 0.5f64, y: 64.0f64, z: -3.5f64 })
+    provide { marrow.SimHost(sim) } {
+        on_init()
+        marrow.WorldWrite.set_block(0i32, 0i32, 64i32, 0i32, WT_STONE)
+        assert marrow.WorldWrite.set_player_slot(marrow.LOCAL_PLAYER_ID, 1u16, wt_stack("minecraft:stone", 8i64, 0u32))
+
+        // Angel Core behind-block preview sets BEAM_NO_DEPTH.
+        let ao: WandOptions = WandOptions.default()
+        assert ao.add_core(.Angel)
+        assert ao.add_core(.Destruction)
+        assert ao.set_value_str(.Cores, "constructionwand:core_angel")
+        let .Some(amid) = intern_wand_options_live(0u32, ao, 0u32) else { assert false; return }
+        assert marrow.WorldWrite.set_player_slot(marrow.LOCAL_PLAYER_ID, 0u16, marrow.StackHandle { key: resource.key_from_bits(diamond_wand_hash()), amount: 1i64, aux_val: amid.to_u64() })
+
+        let v: marrow.PlayerVitals = marrow.player_vitals_empty()
+        v.health = 20.0f32
+        v.game_mode = marrow.GAME_MODE_SURVIVAL
+        v.target_kind = marrow.TARGET_BLOCK
+        v.target_bx = 0i32
+        v.target_by = 64i32
+        v.target_bz = 0i32
+        v.target_x = 0.5f64
+        v.target_y = 64.5f64
+        v.target_z = 0.0f64
+        v.target_face = FACE_NORTH
+        marrow.sim_set_player_vitals(sim, marrow.LOCAL_PLAYER_ID, .Some(v))
+        marrow.sim_set_camera_pose(sim, marrow.CameraPose {
+            x: 0.5f64, y: 65.62f64, z: -3.5f64, yaw: 0.0f32, pitch: 0.0f32,
+            partial_tick: 0.0f32, dim: 0i32, pad: 0u64,
+        })
+        on_world_render_instanced()
+        let a_flags: u16 = std.sync.Shared.with_mutex<marrow.SimState, u16>(sim, |mut st: marrow.SimState| {
+            let f: u16 = if st.beam_draws.is_empty() || st.beam_draws[0u64].segments.is_empty() { 0u16 } else { st.beam_draws[0u64].segments[0u64].uv_flags[0u64] }
+            st.beam_draws.clear()
+            f
+        })
+        assert (a_flags & marrow.BEAM_NO_DEPTH) != 0u16
+
+        // Destruction Core preview uses red PREVIEW_COLOR_DESTROY_RGBA and depth testing.
+        assert ao.set_value_str(.Cores, "constructionwand:core_destruction")
+        let .Some(dmid) = intern_wand_options_live(0u32, ao, 0u32) else { assert false; return }
+        assert marrow.WorldWrite.set_player_slot(marrow.LOCAL_PLAYER_ID, 0u16, marrow.StackHandle { key: resource.key_from_bits(diamond_wand_hash()), amount: 1i64, aux_val: dmid.to_u64() })
+        on_world_render_instanced()
+        let (d_col, d_flags): (u32, u16) = std.sync.Shared.with_mutex<marrow.SimState, (u32, u16)>(sim, |mut st: marrow.SimState| {
+            let r: (u32, u16) = if st.beam_draws.is_empty() || st.beam_draws[0u64].segments.is_empty() {
+                (0u32, 0u16)
+            } else {
+                (st.beam_draws[0u64].segments[0u64].rgba_start, st.beam_draws[0u64].segments[0u64].uv_flags[0u64])
+            }
+            st.beam_draws.clear()
+            r
+        })
+        assert d_col == marrow.pack_rgba_le(PREVIEW_COLOR_DESTROY_RGBA)
+        assert (d_flags & marrow.BEAM_NO_DEPTH) == 0u16
+
+        // Switching off wand clears outline_hidden.
+        assert marrow.WorldWrite.set_player_slot(marrow.LOCAL_PLAYER_ID, 0u16, marrow.stack_handle_empty())
+        on_world_render_instanced()
+        let still_hidden: bool = std.sync.Shared.with_mutex<marrow.SimState, bool>(sim, |mut st: marrow.SimState| marrow.sim_camera_ctrl_outline_hidden(st.cam_ctrl))
+        assert !still_hidden
+
+        // Living mob blocks placement; non-living entity (max_hp=0) does not.
+        let pctx: PlayerCtx = wt_pctx(marrow.LOCAL_PLAYER_ID, 0.5f64, 64.0f64, -3.5f64, false)
+        let cow: ai.EntityId = marrow.WorldWrite.spawn_entity(1u32, 0i32, marrow.Vec3d { x: 5.5f64, y: 64.0f64, z: 5.5f64 }, 0.45f32, 1.4f32, 10.0f32)
+        assert entities_colliding_with_block(0i32, WT_STONE, BlockPos { x: 5i32, y: 64i32, z: 5i32 }, pctx)
+        let _ = marrow.WorldWrite.entity_despawn(cow)
+        assert !entities_colliding_with_block(0i32, WT_STONE, BlockPos { x: 5i32, y: 64i32, z: 5i32 }, pctx)
+
+        on_shutdown()
     }
     marrow.sim_close(move sim)
 }

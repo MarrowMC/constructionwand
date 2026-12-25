@@ -176,6 +176,15 @@ pub fn format_option_desc(opts: WandOptions, key: OptionKey) -> str needs { marr
     localize_or(option_desc_lang(opts, key), option_desc_fallback(opts, key))
 }
 
+/// Formats the upstream `ItemWand.optionMessage` as a client-localized Minecraft JSON text component
+/// for `WorldWrite.send_player_message(..., MSG_KIND_ACTIONBAR | MSG_FLAG_JSON, ...)`.
+pub fn format_option_message_json(opts: WandOptions, key: OptionKey) -> str {
+    let kk: str = option_key_lang(key)
+    let vk: str = option_value_lang(opts, key)
+    let dk: str = option_desc_lang(opts, key)
+    "[{\"translate\":\"${kk}\",\"color\":\"aqua\"},{\"translate\":\"${vk}\",\"color\":\"white\"},{\"text\":\" - \",\"color\":\"gray\"},{\"translate\":\"${dk}\",\"color\":\"white\"}]"
+}
+
 /// Formats the upstream `ItemWand.optionMessage` actionbar string (`§b<key>§f<val>§7 - §f<desc>`).
 pub fn format_option_message(opts: WandOptions, key: OptionKey) -> str needs { marrow.Assets } {
     let prefix: str = localize_or(option_key_lang(key), option_key_fallback(key))
@@ -225,7 +234,8 @@ pub fn build_wand_tooltip_lines(
         let limit: u32 = cfg.action_limit(tier, opts.active_core())
         let tmpl: str = localize_or("constructionwand.tooltip.blocks", "Max. %d blocks")
         let lim_str: str = "${limit}"
-        let filled: str = tmpl.replace("%d", lim_str)
+        // Vanilla Language.loadFromJson normalizes %d -> %s when publishing host_locale_region.
+        let filled: str = tmpl.replace("%d", lim_str).replace("%s", lim_str)
         lines.push("§7${filled}")
         let pk: str = localize_or(option_key_lang(.Cores), "")
         let pv: str = localize_or(option_value_lang(opts, .Cores), option_value_fallback(opts, .Cores))

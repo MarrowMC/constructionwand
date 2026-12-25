@@ -3,9 +3,9 @@
 Mod {
     id: "constructionwand"
     name: "Construction Wand (Unofficial Marrow Port)"
-    version: "0.0.1"
+    version: "0.0.2"
     side: .Both
-    sdk: "^0.3.7"
+    sdk: "^0.3.8"
     mc: ["26.4.1"]
     license: "MIT"
     description: "Place multiple blocks at once, upgrade wands with Angel and Destruction cores, preview in 3D, and undo mistakes. Unofficial Marrow port of Theta-Dev/ConstructionWand (v2.12)."
@@ -20,6 +20,7 @@ Mod {
         Credit { name: "Upstream Construction Wand translators (see THIRD_PARTY_NOTICES.md)", role: "Contributor", homepage: "https://github.com/Theta-Dev/ConstructionWand" }
     ]
     namespaces: ["constructionwand"]
+    include_c_tags: true
     caps: [.Render, .WorldRead, .WorldWrite, .Input, .Hud, .Assets, .Net]
     hooks: [
         .Init,

@@ -74,8 +74,12 @@ test "content_pack_registers_all_items_tab_and_keybind" {
     assert content.verify_digest(raw.view_of()) is .Ok { .. }
     assert content.count_of(raw.view_of(), content.TBL_BLOCK) == 0u32
     assert content.count_of(raw.view_of(), content.TBL_ITEM) == 6u32
-    assert content.count_of(raw.view_of(), content.TBL_CREATIVE_TAB) == 1u32
+    assert content.count_of(raw.view_of(), content.TBL_CREATIVE_TAB) == 0u32
     assert content.count_of(raw.view_of(), content.TBL_KEYBIND) == 1u32
+    let .Ok { value: view } = content.ContentPackView.open(raw.view_of()) else { assert false; return }
+    assert view.item_meta_count() == 3u32
+    assert view.item_tab_placement_count() == 6u32
+    assert view.custom_stat_count() == 1u32
 
     let .Some(stone) = content.find_item(raw.view_of(), stone_wand_hash()) else { assert false; return }
     let .Some(iron) = content.find_item(raw.view_of(), iron_wand_hash()) else { assert false; return }
@@ -91,10 +95,12 @@ test "content_pack_registers_all_items_tab_and_keybind" {
     assert angel.max_stack == 1u16 && angel.durability == 0u32
     assert dest.max_stack == 1u16 && dest.durability == 0u32
 
-    let .Some(tab) = content.find_creative_tab(raw.view_of(), content.id_hash(MOD_ID, TAB_MAIN)) else { assert false; return }
-    let .Some(diam_idx) = content.find_index(raw.view_of(), content.TBL_ITEM, diamond_wand_hash()) else { assert false; return }
-    assert tab.icon_item_id == diam_idx
-    assert stone.tab_id == 0u32 && inf.tab_id == 0u32 && angel.tab_id == 0u32 && dest.tab_id == 0u32
+    let consume_mask: u32 = content.ITEM_CONSUME_USE_ON_CLIENT | content.ITEM_CONSUME_USE_CLIENT
+    assert (stone.flags & consume_mask) == consume_mask
+    assert (iron.flags & consume_mask) == consume_mask
+    assert (diam.flags & consume_mask) == consume_mask
+    assert (inf.flags & consume_mask) == consume_mask
+    assert (angel.flags & consume_mask) == 0u32 && (dest.flags & consume_mask) == 0u32
 
     let .Some(kb) = content.find_keybind(raw.view_of(), content.id_hash(MOD_ID, KEYBIND_OPT_KEY)) else { assert false; return }
     assert kb.default_key == 341u16
@@ -511,6 +517,12 @@ test "gui_layout_dual_res_and_tooltips" {
         let def_lines: Vec<str> = build_wand_tooltip_lines(.Diamond, o, cfg, false)
         assert def_lines.len() == 3u64
         assert def_lines[0u64].contains("128")
+        // Verify %s normalization from vanilla Language.loadFromJson is also substituted.
+        std.sync.Shared.with_mutex<marrow.SimState, ()>(sim, |mut st: marrow.SimState| {
+            st.locale.insert(id_hash_str("constructionwand.tooltip.blocks"), std.bytes.of_str("Max. %s blocks"))
+        })
+        let def_s: Vec<str> = build_wand_tooltip_lines(.Diamond, o, cfg, false)
+        assert def_s[0u64] == "§7Max. 128 blocks"
         assert def_lines[1u64].contains("Construction Core")
         assert def_lines[2u64].contains("SHIFT")
 

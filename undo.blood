@@ -229,7 +229,7 @@ pub fn UndoHistory.undo(
     while ri < entry.snapshots.len() {
         let snap: Snapshot = entry.snapshots[ri]
         if snap.is_destroy {
-            marrow.WorldWrite.set_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z, snap.state_id)
+            let _ = marrow.WorldWrite.place_block_as(pctx.player_id, pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z, snap.state_id, 0u64)
         } else if undo_restore_place(snap, pctx, mut cat) {
             if snap.paid && !pctx.creative && snap.item_hash != 0u64 {
                 refund_plain_item(pctx.player_id, pctx.dim, pctx.pos, snap.item_hash, 1u32)
@@ -245,7 +245,7 @@ pub fn UndoHistory.undo(
         pctx.pos,
         1.0f32,
         1.0f32,
-        0u16,
+        wire.SOUND_SRC_PLAYERS,
     )
     h.update_client(key, pctx.player_id, pctx.dim, true)
     true
@@ -294,7 +294,11 @@ pub fn refund_plain_item(
     while e < MAIN_INV_END && rem > 0u32 {
         let st: marrow.StackHandle = marrow.WorldRead.player_slot_get(player_id, e)
         if marrow.stack_handle_is_empty(st) {
-            let add: u32 = if rem > 64u32 { 64u32 } else { rem }
+            let empty_max: u32 = match marrow.WorldRead.item_details_for(item_hash, 0u32) {
+                .Some(d) => if d.max_stack > 0u32 { d.max_stack } else { 64u32 },
+                .None => 64u32,
+            }
+            let add: u32 = if rem > empty_max { empty_max } else { rem }
             // Put 1 when rem == 1 (the undo call path) so max_stack=1/16 items never overflow.
             let next: marrow.StackHandle = marrow.StackHandle {
                 key: resource.key_from_bits(item_hash),
@@ -324,6 +328,9 @@ priv fn undo_can_restore(snap: Snapshot, pctx: PlayerCtx, mut cat: BlockCatalog)
     if !marrow.WorldRead.is_loaded(pctx.dim, snap.pos.x >> 4i32, snap.pos.z >> 4i32) {
         return false
     }
+    if !marrow.WorldRead.player_may_interact(pctx.player_id, pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z) {
+        return false
+    }
     if pctx.creative {
         return true
     }
@@ -349,6 +356,9 @@ priv fn undo_restore_place(
         return false
     }
     if !marrow.WorldRead.is_loaded(pctx.dim, snap.pos.x >> 4i32, snap.pos.z >> 4i32) {
+        return false
+    }
+    if !marrow.WorldRead.player_may_interact(pctx.player_id, pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z) {
         return false
     }
     let cur: u32 = marrow.WorldRead.get_block(pctx.dim, snap.pos.x, snap.pos.y, snap.pos.z)

@@ -60,5 +60,6 @@
   "stat.constructionwand.use_wand": "Blocks placed using Wand",
   "itemGroup.constructionwand.main": "Construction Wand",
   "key.categories.constructionwand": "Construction Wand",
-  "key.constructionwand.opt_key": "Wand Option Key (OPTKEY)"
+  "key.constructionwand.opt_key": "Wand Option Key (OPTKEY)",
+  "key.category.constructionwand.main": "Construction Wand"
 }

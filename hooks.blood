@@ -1,9 +1,9 @@
 namespace constructionwand
 
-// Lifecycle, input, networking, rendering, and interaction hooks for
-// Construction Wand. All mutable state lives on the heap inside an 8-byte
-// `std.Box<LiveState>` anchored via `marrow.StateLease` to keep the Windows
-// JVM render-thread stack well under 128 KiB.
+// Lifecycle, input, networking, crafting, tooltip, rendering, and interaction
+// hooks for Construction Wand. All mutable state lives on the heap inside an
+// 8-byte `std.Box<LiveState>` anchored via `marrow.StateLease` to keep the
+// Windows JVM render-thread stack well under 128 KiB.
 
 /// `EventContext.flags` bit 0: sneaking.
 priv const HK_EV_SNEAKING: u32 = 1u32 << 0u32
@@ -24,6 +24,8 @@ pub struct ClientState {
     pub last_mouse_buttons: u32
     /// Whether `ScreenWand` is currently open on this client.
     pub screen_open: bool
+    /// Whether this mod currently suppresses vanilla's single-block target outline.
+    pub outline_hidden: bool
     /// Wand tier shown by `ScreenWand`.
     pub screen_tier: WandTier
     /// Inventory slot of the wand opened in `ScreenWand`.
@@ -46,9 +48,9 @@ pub struct ServerState {
     pub rate: Map<u32, RateBucket>
     /// Monotonic counter mixed into `RandomPool` seeds.
     pub rng_seq: u64
-    /// Whether `meta` has unsaved Blood-range entries.
+    /// Whether `meta` has unsaved legacy Blood-range entries.
     pub meta_dirty: bool
-    /// Whether loaded `meta` entries still need to be re-interned into the JVM bridge.
+    /// Whether loaded legacy `meta` entries still need to be re-interned into the JVM bridge.
     pub meta_needs_push: bool
 }
 
@@ -58,27 +60,16 @@ pub struct LiveState {
     pub client: ClientState
     /// Server-side state.
     pub server: ServerState
-    /// Shared canonical `MCP1` intern table for Blood-range `meta_id`s.
+    /// Legacy Blood-range `MCP1` intern table (kept for backward-compatible `CWMET001` loads).
     pub meta: component.ComponentInternTable
-    /// Lazy `minecraft:item` & `minecraft:block` registry catalog and state-name cache.
+    /// Cached `state_id` -> canonical state-name and base-hash lookup table.
     pub catalog: BlockCatalog
 }
 
 /// Creates a fresh boxed `LiveState`.
 pub fn new_live_state_box() -> std.Box<LiveState> {
     std.Box.new<LiveState>(LiveState {
-        client: ClientState {
-            cfg: ClientConfig.default(),
-            opt_pressed: false,
-            last_scroll_y: 0.0f32,
-            last_mouse_buttons: 0u32,
-            screen_open: false,
-            screen_tier: .Stone,
-            screen_slot: 0u16,
-            screen_opts: WandOptions.default(),
-            preview: PreviewCache.new(),
-            preview_seq: 1u64,
-        },
+        client: hk_empty_client(),
         server: ServerState {
             cfg: ServerConfig.default(),
             undo: UndoHistory.new(),
@@ -107,6 +98,7 @@ pub fn on_shutdown() needs { marrow.Core } {
     if marrow.state_try_claim<std.Box<LiveState>>() is .Ready { lease } {
         let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
         sl[0u64].client.screen_open = false
+        sl[0u64].client.outline_hidden = false
         sl[0u64].client.preview.clear_all()
         sl[0u64].server.undo.clear()
         sl[0u64].catalog.clear()
@@ -125,7 +117,7 @@ pub fn on_config_reload() needs { marrow.Core, marrow.Save } {
     marrow.state_release<std.Box<LiveState>>(move lease)
 }
 
-/// World load hook: clears all transient UI/preview/undo state and loads persisted `MCP1` entries.
+/// World load hook: clears all transient UI/preview/undo state and reloads config + any `CWMET001` blob.
 pub fn on_world_load() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
     let .Some(lease) = marrow.state_claim<std.Box<LiveState>>(|| new_live_state_box()) else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
@@ -152,13 +144,15 @@ pub fn on_world_load() needs { marrow.Core, marrow.Save, marrow.WorldWrite } {
     marrow.state_release<std.Box<LiveState>>(move lease)
 }
 
-/// World save hook: writes the checksummed `CWMET001` Blood-range `MCP1` table.
+/// World save hook: writes the checksummed `CWMET001` blob when non-empty/dirty.
 pub fn on_world_save() needs { marrow.Core, marrow.Save } {
     let .Ready { lease } = marrow.state_try_claim<std.Box<LiveState>>() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
-    let blob: Vec<u8> = encode_meta_blob(sl[0u64].meta)
-    if marrow.Save.save_blob(SAVE_KEY_META, blob.view_of()) {
-        sl[0u64].server.meta_dirty = false
+    if sl[0u64].server.meta_dirty || !sl[0u64].meta.is_empty() {
+        let blob: Vec<u8> = encode_meta_blob(sl[0u64].meta)
+        if marrow.Save.save_blob(SAVE_KEY_META, blob.view_of()) {
+            sl[0u64].server.meta_dirty = false
+        }
     }
     marrow.state_release<std.Box<LiveState>>(move lease)
 }
@@ -189,6 +183,66 @@ pub fn on_player_leave() needs { marrow.Core, marrow.WorldRead } {
     marrow.state_release<std.Box<LiveState>>(move lease)
 }
 
+/// Server-side stateful custom crafting hook (`.CraftEval`) backing
+/// `data/constructionwand/recipe/dynamic/wand_upgrade.json` (`marrow:custom_crafting`).
+pub fn on_craft_eval() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite } {
+    let .Some(input) = marrow.WorldWrite.craft_input() else { return }
+    if input.recipe_hash != id_hash_str(RECIPE_WAND_UPGRADE) {
+        return
+    }
+    let out: marrow.CraftOutput = match marrow.state_try_claim<std.Box<LiveState>>() {
+        .Ready { lease } => {
+            let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+            let r: marrow.CraftOutput = eval_wand_upgrade_live(input, sl[0u64].server.cfg)
+            marrow.state_release<std.Box<LiveState>>(move lease)
+            r
+        },
+        _ => eval_wand_upgrade_live(input, ServerConfig.default()),
+    }
+    if !marrow.stack_handle_is_empty(out.result) {
+        let _ = marrow.WorldWrite.set_craft_output(out.result, out.remainders.view_of())
+    }
+}
+
+/// Client-side dynamic item tooltip hook (`.ItemTooltip`) matching
+/// `ItemWand.appendHoverText` (default + Shift) and `ItemCore.appendHoverText`.
+pub fn on_item_tooltip() needs { marrow.Core, marrow.Ui, marrow.Assets, marrow.WorldRead } {
+    let .Some(ctx) = marrow.Ui.tooltip_context() else { return }
+    if ctx.kind != marrow.TOOLTIP_KIND_LINES {
+        return
+    }
+    if (ctx.flags & marrow.TOOLTIP_FLAG_HIDE_TOOLTIP) != 0u32 {
+        return
+    }
+    if wand_tier_of(ctx.item_hash) is .Some(tier) {
+        let shift_down: bool = (ctx.flags & marrow.TOOLTIP_FLAG_SHIFT) != 0u32
+        let opts: WandOptions = read_wand_options_live(ctx.meta_id)
+        let lines: Vec<str> = match marrow.state_try_claim<std.Box<LiveState>>() {
+            .Ready { lease } => {
+                let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
+                let ls: Vec<str> = build_wand_tooltip_lines(tier, opts, sl[0u64].server.cfg, shift_down)
+                marrow.state_release<std.Box<LiveState>>(move lease)
+                ls
+            },
+            _ => build_wand_tooltip_lines(tier, opts, ServerConfig.default(), shift_down),
+        }
+        let i: u64 = 0u64
+        while i < lines.len() {
+            let _ = marrow.Ui.tooltip_add_line(lines[i], 0u32, 0u8)
+            i += 1u64
+        }
+        return
+    }
+    if core_kind_of_item(ctx.item_hash) is .Some(core) {
+        let lines: Vec<str> = build_core_tooltip_lines(core)
+        let i: u64 = 0u64
+        while i < lines.len() {
+            let _ = marrow.Ui.tooltip_add_line(lines[i], 0u32, 0u8)
+            i += 1u64
+        }
+    }
+}
+
 /// Client tick hook: keeps `OPTKEY` state synced (including when releasing while switching slots)
 /// and syncs `ScreenWand` close state if the host closed the local screen.
 pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.WorldRead, marrow.Ui, marrow.Net } {
@@ -205,7 +259,7 @@ pub fn on_client_tick() needs { marrow.Core, marrow.Input, marrow.WorldRead, mar
         let _ = marrow.Ui.close_local_screen()
     }
     let held: Option<HeldWand> = holding_wand(marrow.LOCAL_PLAYER_ID)
-    let opt_now: bool = held.is_some() && !marrow.Ui.gui_screen_open() && marrow.Input.key_down(sl[0u64].client.cfg.opt_key)
+    let opt_now: bool = held.is_some() && !marrow.Ui.gui_screen_open() && hk_opt_key_down(sl[0u64].client.cfg)
     if opt_now != sl[0u64].client.opt_pressed {
         sl[0u64].client.opt_pressed = opt_now
         let pkt: [u8; 3] = encode_query_undo(opt_now)
@@ -270,7 +324,7 @@ pub fn on_input() needs { marrow.Core, marrow.Input, marrow.WorldRead, marrow.Ui
         return
     }
 
-    let opt_down: bool = marrow.Input.key_down(st.cfg.opt_key)
+    let opt_down: bool = hk_opt_key_down(st.cfg)
     if opt_down != st.opt_pressed {
         st.opt_pressed = opt_down
         let pkt: [u8; 3] = encode_query_undo(opt_down)
@@ -283,7 +337,7 @@ pub fn on_input() needs { marrow.Core, marrow.Input, marrow.WorldRead, marrow.Ui
 
     // Sneak+(OPT)+Scroll -> cycle lock & cancel vanilla hotbar scroll.
     if mode_comb && std.f32.is_finite(scroll_step) && scroll_step != 0.0f32 {
-        let opts: WandOptions = hk_read_wand_options(sl[0u64].meta, held.stack)
+        let opts: WandOptions = read_wand_options_live(stack_meta_id(held.stack))
         opts.next_option(.Lock, scroll_step < 0.0f32)
         if encode_wand_option("lock", opts.value_str(.Lock), true) is .Some(pkt) {
             let _ = marrow.Net.send_server(net_channel_hash(), pkt.view_of())
@@ -296,7 +350,7 @@ pub fn on_input() needs { marrow.Core, marrow.Input, marrow.WorldRead, marrow.Ui
 
     // Sneak+(OPT)+Left-click empty space -> cycle installed cores.
     if mode_comb && lmb_pressed && targeting_air {
-        let opts: WandOptions = hk_read_wand_options(sl[0u64].meta, held.stack)
+        let opts: WandOptions = read_wand_options_live(stack_meta_id(held.stack))
         if opts.is_enabled(.Cores) {
             opts.next_option(.Cores, true)
             if encode_wand_option("cores", opts.value_str(.Cores), true) is .Some(pkt) {
@@ -312,7 +366,7 @@ pub fn on_input() needs { marrow.Core, marrow.Input, marrow.WorldRead, marrow.Ui
             st.screen_open = true
             st.screen_tier = held.tier
             st.screen_slot = held.slot
-            st.screen_opts = hk_read_wand_options(sl[0u64].meta, held.stack)
+            st.screen_opts = read_wand_options_live(stack_meta_id(held.stack))
             marrow.Core.cancel_event()
         }
     }
@@ -322,7 +376,7 @@ pub fn on_input() needs { marrow.Core, marrow.Input, marrow.WorldRead, marrow.Ui
 }
 
 /// Server-side C2S packet handler (`PacketQueryUndo`, `PacketWandOption`).
-pub fn on_net_c2s() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+pub fn on_net_c2s() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.WorldWrite } {
     let .Some(lease) = marrow.state_claim<std.Box<LiveState>>(|| new_live_state_box()) else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
     let ch: u64 = net_channel_hash()
@@ -335,14 +389,12 @@ pub fn on_net_c2s() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.Wo
         if sender_id == 0u32 || plen.to_u64() > MAX_C2S_PACKET_BYTES {
             continue
         }
-        // Per-player rate limit.
         let bucket: RateBucket = sl[0u64].server.rate.lookup(sender_id) ?? RateBucket { window_start: now, count: 0u32 }
         if !rate_allow(mut bucket, now) {
             sl[0u64].server.rate.insert(sender_id, bucket)
             continue
         }
         sl[0u64].server.rate.insert(sender_id, bucket)
-        // Reject dead or spectator senders.
         if marrow.WorldRead.player_vitals(sender_id) is .Some(v) {
             if (v.flags & marrow.PLAYER_FLAG_DEAD) != 0u32 || v.health <= 0.0f32 {
                 continue
@@ -355,8 +407,8 @@ pub fn on_net_c2s() needs { marrow.Core, marrow.Net, marrow.WorldRead, marrow.Wo
                 let dim: i32 = marrow.WorldRead.player_dim(sender_id)
                 sl[0u64].server.undo.update_client(key, sender_id, dim, undo_pressed)
             },
-            .WandOption { key, value, notify: _ } => {
-                hk_handle_wand_option(mut sl[0u64], sender_id, key, value)
+            .WandOption { key, value, notify } => {
+                hk_handle_wand_option(sender_id, key, value, notify)
             },
         }
     }
@@ -368,7 +420,6 @@ pub fn on_net_s2c() needs { marrow.Core, marrow.Net } {
     let .Some(lease) = marrow.state_claim<std.Box<LiveState>>(|| new_live_state_box()) else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
     let ch: u64 = net_channel_hash()
-    // Heap-allocate recv buffer so we never put 49 KiB on the render-thread stack.
     let buf: Vec<u8> = Vec.filled<u8>(MAX_UNDO_PACKET_BYTES, 0u8)
     let processed: u32 = 0u32
     while processed < 16u32 {
@@ -385,9 +436,15 @@ pub fn on_net_s2c() needs { marrow.Core, marrow.Net } {
 }
 
 /// Server-side item `useOn` and in-air `use` hook (matching `ItemWand.useOn` and `ItemWand.use`).
-pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Net, marrow.Save } {
+pub fn on_item_action() needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
     let ev: marrow.EventContext = marrow.Core.event_context()
-    if (ev.flags & marrow.EV_FLAG_ENTITY_INTERACT) != 0u32 {
+    let ignore_mask: u32 = marrow.EV_FLAG_ENTITY_INTERACT
+        | marrow.EV_FLAG_ITEM_FINISH_USE
+        | marrow.EV_FLAG_ITEM_USE_TICK
+        | marrow.EV_FLAG_ITEM_RELEASE_USE
+        | marrow.EV_FLAG_ITEM_STACK_ON_ME
+        | marrow.EV_FLAG_ITEM_STACK_ON_OTHER
+    if (ev.flags & ignore_mask) != 0u32 {
         return
     }
     let .Some(tier) = wand_tier_of(ev.item_hash) else { return }
@@ -404,8 +461,7 @@ priv fn hk_item_action_inner(
     mut ls: LiveState,
     ev: marrow.EventContext,
     tier: WandTier,
-) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Data, marrow.Net, marrow.Save } {
-    ls.catalog.ensure_loaded()
+) needs { marrow.Core, marrow.WorldRead, marrow.WorldWrite, marrow.Net } {
     let is_offhand: bool = (ev.flags & HK_EV_OFFHAND) != 0u32 || ev.hand == 1u8
     let slot: u16 = if is_offhand {
         SLOT_OFFHAND
@@ -434,40 +490,26 @@ priv fn hk_item_action_inner(
         tier: tier,
         stack: stack,
     }
-    let opts: WandOptions = hk_read_wand_options(ls.meta, stack)
+    let opts: WandOptions = read_wand_options_live(stack_meta_id(stack))
     let pkey: PlayerKey = player_key_for(ev.player_id)
 
     if !in_air {
         let clicked: BlockPos = BlockPos { x: ev.x, y: ev.y, z: ev.z }
         if sneaking && ls.server.undo.is_undo_active(pkey) {
             if ls.server.undo.undo(pkey, pctx, clicked, mut ls.catalog) {
+                let _ = marrow.WorldWrite.player_swing(ev.player_id, held.hand)
                 ls.client.preview.reset()
                 marrow.Core.cancel_event()
             }
             return
         }
-        let frac_y: f64 = hk_hit_frac_y(ev.player_id, clicked)
-        let hit: HitInfo = HitInfo {
-            is_block: true,
-            dim: ev.dim,
-            pos: clicked,
-            face: ev.face,
-            hit_frac_y: frac_y,
-        }
+        let (hx, hy, hz): (f32, f32, f32) = hk_event_hit_offset(ev.player_id, clicked)
+        let hit: HitInfo = hit_block(ev.dim, clicked, ev.face, hx, hy, hz)
         let seed: u64 = hk_next_seed(mut ls.server.rng_seq)
-        let job: WandJob = plan_wand_job(pctx, hit, held, opts, ls.server.cfg, mut ls.catalog, ls.meta, seed)
-        let outcome: JobOutcome = execute_wand_job(job, pctx, ls.server.cfg, mut ls.catalog, mut ls.meta)
-        if outcome.meta_dirty {
-            ls.server.meta_dirty = true
-            marrow.Save.mark_dirty()
-        }
+        let job: WandJob = plan_wand_job(pctx, hit, held, opts, ls.server.cfg, mut ls.catalog, seed)
+        let outcome: JobOutcome = execute_wand_job(job, pctx, ls.server.cfg, mut ls.catalog)
         if !outcome.executed.is_empty() {
-            // Note: per-block BlockSoundSet playback awaits GAP-CW-06,
-            // ItemStack.hurtAndBreak(outcome.durability_cost) awaits GAP-CW-03,
-            // and Stats.CUSTOM awardStat(use_wand) awaits GAP-CW-11.
-            let max_hist: u32 = ls.server.cfg.undo_history
-            ls.server.undo.add(pkey, ev.player_id, ev.dim, move outcome.executed, max_hist)
-            ls.client.preview.reset()
+            hk_finish_job(mut ls, pkey, ev.player_id, held.hand, pctx, move outcome.executed)
             marrow.Core.cancel_event()
         }
     } else if !sneaking {
@@ -478,43 +520,75 @@ priv fn hk_item_action_inner(
             dim: ev.dim,
             pos: pos_floor(pctx.pos),
             face: face_from_vector(look),
-            hit_frac_y: 0.25f64,
+            hit_x: 0.5f32,
+            hit_y: 0.25f32,
+            hit_z: 0.5f32,
         }
         let seed: u64 = hk_next_seed(mut ls.server.rng_seq)
-        let job: WandJob = plan_wand_job(pctx, hit, held, opts, ls.server.cfg, mut ls.catalog, ls.meta, seed)
-        let outcome: JobOutcome = execute_wand_job(job, pctx, ls.server.cfg, mut ls.catalog, mut ls.meta)
-        if outcome.meta_dirty {
-            ls.server.meta_dirty = true
-            marrow.Save.mark_dirty()
-        }
+        let job: WandJob = plan_wand_job(pctx, hit, held, opts, ls.server.cfg, mut ls.catalog, seed)
+        let outcome: JobOutcome = execute_wand_job(job, pctx, ls.server.cfg, mut ls.catalog)
         if !outcome.executed.is_empty() {
-            let max_hist: u32 = ls.server.cfg.undo_history
-            ls.server.undo.add(pkey, ev.player_id, ev.dim, move outcome.executed, max_hist)
-            ls.client.preview.reset()
+            hk_finish_job(mut ls, pkey, ev.player_id, held.hand, pctx, move outcome.executed)
             marrow.Core.cancel_event()
         }
     }
 }
 
-/// 3D world render hook: draws the crisp wireframe preview via `Gpu.line_draw`.
-pub fn on_world_render_instanced() needs { marrow.Core, marrow.Gpu, marrow.WorldRead, marrow.Data, marrow.Ui, marrow.Input } {
-    if marrow.Ui.gui_screen_open() {
-        return
+priv fn hk_finish_job(
+    mut ls: LiveState,
+    pkey: PlayerKey,
+    player_id: u32,
+    hand: u8,
+    pctx: PlayerCtx,
+    move executed: Vec<Snapshot>,
+) needs { marrow.WorldRead, marrow.WorldWrite } {
+    let first: Snapshot = executed[0u64]
+    if marrow.WorldRead.block_sounds(first.state_id) is .Some(bs) {
+        let sh: u64 = if first.is_destroy && bs.break_hash != 0u64 {
+            bs.break_hash
+        } else {
+            bs.place_hash
+        }
+        if sh != 0u64 {
+            let vol: f32 = if std.f32.is_finite(bs.volume) && bs.volume > 0.0f32 { bs.volume } else { 1.0f32 }
+            let pit: f32 = if std.f32.is_finite(bs.pitch) && bs.pitch > 0.0f32 { bs.pitch } else { 1.0f32 }
+            marrow.WorldWrite.play_sound(sh, 0u64, pctx.dim, pctx.pos, vol, pit, 0u16)
+        }
     }
+    let count_i32: i32 = if executed.len() > 0x7FFF_FFFFu64 { 0x7FFF_FFFFi32 } else { executed.len().to_i32() }
+    let _ = marrow.WorldWrite.player_award_stat(player_id, marrow.STAT_CUSTOM, stat_use_wand_hash(), count_i32)
+    let _ = marrow.WorldWrite.player_swing(player_id, hand)
+    let max_hist: u32 = ls.server.cfg.undo_history
+    ls.server.undo.add(pkey, player_id, pctx.dim, move executed, max_hist)
+    ls.client.preview.reset()
+}
+
+/// 3D world render hook: draws the crisp wireframe preview via `Gpu.line_draw`
+/// and suppresses vanilla's single-block target outline while a preview is drawn.
+pub fn on_world_render_instanced() needs { marrow.Core, marrow.Gpu, marrow.WorldRead, marrow.Ui, marrow.Input } {
     let .Ready { lease } = marrow.state_try_claim<std.Box<LiveState>>() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
-    hk_render_preview_inner(mut sl[0u64])
+    let hide_outline: bool = if marrow.Ui.gui_screen_open() {
+        false
+    } else {
+        hk_render_preview_inner(mut sl[0u64])
+    }
+    if hide_outline != sl[0u64].client.outline_hidden {
+        if marrow.Gpu.set_block_outline_hidden(hide_outline) {
+            sl[0u64].client.outline_hidden = hide_outline
+        }
+    }
     marrow.state_release<std.Box<LiveState>>(move lease)
 }
 
-priv fn hk_render_preview_inner(mut ls: LiveState) needs { marrow.Gpu, marrow.WorldRead, marrow.Data, marrow.Input } {
+priv fn hk_render_preview_inner(mut ls: LiveState) -> bool needs { marrow.Gpu, marrow.WorldRead, marrow.Input } {
     if ls.client.screen_open {
-        return
+        return false
     }
-    let .Some(held) = holding_wand(marrow.LOCAL_PLAYER_ID) else { return }
+    let .Some(held) = holding_wand(marrow.LOCAL_PLAYER_ID) else { return false }
     let cam: marrow.CameraPose = marrow.Gpu.camera_pose()
     let sneaking: bool = hk_local_is_sneaking()
-    let opt_down: bool = marrow.Input.key_down(ls.client.cfg.opt_key)
+    let opt_down: bool = hk_opt_key_down(ls.client.cfg)
     let hit: HitInfo = hk_local_hit(cam)
 
     if sneaking && opt_down {
@@ -523,28 +597,31 @@ priv fn hk_render_preview_inner(mut ls: LiveState) needs { marrow.Gpu, marrow.Wo
                 mut ls.client.preview.segments,
                 Vec.new<marrow.BeamSegment>(),
             )
-            fill_wireframe_segments(
+            fill_wireframe_segments_ex(
                 ls.client.preview.undo_boxes.view_of(),
                 cam.x,
                 cam.y,
                 cam.z,
                 PREVIEW_COLOR_UNDO_RGBA,
                 PREVIEW_LINE_WIDTH_PX,
+                false,
                 mut segs,
             )
-            if !segs.is_empty() {
+            let drew: bool = !segs.is_empty()
+            if drew {
                 marrow.Gpu.line_draw(segs.view_of(), false)
             }
             ls.client.preview.segments = move segs
+            return drew
         }
-        return
+        return false
     }
 
-    let opts: WandOptions = hk_read_wand_options(ls.meta, held.stack)
-    if !hit.is_block && opts.active_core() != .Angel {
-        return
+    let opts: WandOptions = read_wand_options_live(stack_meta_id(held.stack))
+    let core: CoreKind = opts.active_core()
+    if !hit.is_block && core != .Angel {
+        return false
     }
-    ls.catalog.ensure_loaded()
     let off: marrow.StackHandle = marrow.WorldRead.player_slot_get(marrow.LOCAL_PLAYER_ID, SLOT_OFFHAND)
     let off_hash: u64 = if marrow.stack_handle_is_empty(off) { 0u64 } else { off.key.bits }
     let wmeta: u32 = stack_meta_id(held.stack)
@@ -552,13 +629,14 @@ priv fn hk_render_preview_inner(mut ls: LiveState) needs { marrow.Gpu, marrow.Wo
     if !preview_cache_matches(ls.client.preview, hit, held.stack.key.bits, wmeta, off_hash, opts) {
         let pctx: PlayerCtx = hk_build_player_ctx(marrow.LOCAL_PLAYER_ID, cam.dim, sneaking, false)
         let seed: u64 = ls.client.preview_seq
-        let job: WandJob = plan_wand_job(pctx, hit, held, opts, ls.server.cfg, mut ls.catalog, ls.meta, seed)
+        let job: WandJob = plan_wand_job(pctx, hit, held, opts, ls.server.cfg, mut ls.catalog, seed)
         collect_snapshot_boxes(job.snapshots.view_of(), mut ls.client.preview.boxes)
         ls.client.preview.valid = true
         ls.client.preview.is_block = hit.is_block
         ls.client.preview.dim = hit.dim
         ls.client.preview.pos = hit.pos
         ls.client.preview.face = hit.face
+        ls.client.preview.hit_upper = hit.hit_y > 0.5f32
         ls.client.preview.wand_hash = held.stack.key.bits
         ls.client.preview.wand_meta = wmeta
         ls.client.preview.offhand_hash = off_hash
@@ -571,20 +649,25 @@ priv fn hk_render_preview_inner(mut ls: LiveState) needs { marrow.Gpu, marrow.Wo
             mut ls.client.preview.segments,
             Vec.new<marrow.BeamSegment>(),
         )
-        fill_wireframe_segments(
+        let no_depth: bool = core == .Angel && hit.is_block
+        fill_wireframe_segments_ex(
             ls.client.preview.boxes.view_of(),
             cam.x,
             cam.y,
             cam.z,
-            PREVIEW_COLOR_DEFAULT_RGBA,
+            preview_color_for_core(core),
             PREVIEW_LINE_WIDTH_PX,
+            no_depth,
             mut segs,
         )
-        if !segs.is_empty() {
+        let drew: bool = !segs.is_empty()
+        if drew {
             marrow.Gpu.line_draw(segs.view_of(), false)
         }
         ls.client.preview.segments = move segs
+        return drew && hit.is_block
     }
+    false
 }
 
 /// 2D HUD hook: renders `ScreenWand` only while `SCREEN_ID_WAND` is the active local screen,
@@ -592,7 +675,6 @@ priv fn hk_render_preview_inner(mut ls: LiveState) needs { marrow.Gpu, marrow.Wo
 pub fn on_hud_2d() needs { marrow.Core, marrow.Ui, marrow.Assets, marrow.WorldRead, marrow.Net } {
     let .Ready { lease } = marrow.state_try_claim<std.Box<LiveState>>() else { return }
     let sl: [LiveState] = std.Box.view_of_mut<LiveState>(mut lease.value)
-    // Runtime clears core.scroll_y at HOOK_FRAME_END right after HUD_2D.
     sl[0u64].client.last_scroll_y = 0.0f32
 
     if !sl[0u64].client.screen_open {
@@ -631,61 +713,43 @@ pub fn on_hud_2d() needs { marrow.Core, marrow.Ui, marrow.Assets, marrow.WorldRe
 }
 
 priv fn hk_handle_wand_option(
-    mut ls: LiveState,
     player_id: u32,
     key_str: str,
     val_str: str,
-) needs { marrow.WorldRead, marrow.WorldWrite, marrow.Save } {
+    notify: bool,
+) needs { marrow.WorldRead, marrow.WorldWrite } {
     let .Some(key) = option_key_from_str(key_str) else { return }
     let .Some(held) = holding_wand(player_id) else { return }
     let in_meta: u32 = stack_meta_id(held.stack)
-    if in_meta == 0xFFFF_FFFFu32 {
-        return
-    }
-    let base_bytes: Vec<u8> = if in_meta == component.META_ID_EMPTY {
-        component.empty_patch_bytes()
-    } else {
-        // Fail closed when meta_id is an unreadable JVM-originated patch (GAP-CW-02)
-        // so we never silently wipe enchantments, durability, or custom names.
-        let .Some((_h, raw)) = ls.meta.lookup_owned(in_meta) else { return }
-        raw
-    }
+    let .Some(base_bytes) = read_host_mcp1(in_meta) else { return }
     let opts: WandOptions = read_wand_options_from_mcp1(base_bytes.view_of())
     if !opts.set_value_str(key, val_str) {
         return
     }
-    let .Some(next_bytes) = write_wand_options_to_mcp1(base_bytes.view_of(), opts) else { return }
-    let new_meta: u32 = if component.is_empty_canonical_patch(next_bytes.view_of()) {
-        component.META_ID_EMPTY
-    } else {
-        let .Some(mid) = ls.meta.intern_canonical(next_bytes.view_of()) else { return }
-        if !marrow.WorldWrite.component_intern(mid, next_bytes.view_of()) {
-            return
-        }
-        mid
-    }
+    let .Some(new_meta) = intern_wand_options_live(in_meta, opts, 0u32) else { return }
     let next_stack: marrow.StackHandle = marrow.StackHandle {
         key: held.stack.key,
         amount: 1i64,
         aux_val: new_meta.to_u64(),
     }
-    if marrow.WorldWrite.set_player_slot(player_id, held.slot, next_stack) {
-        if new_meta != component.META_ID_EMPTY {
-            ls.server.meta_dirty = true
-            marrow.Save.mark_dirty()
-        }
+    if marrow.WorldWrite.set_player_slot(player_id, held.slot, next_stack) && notify {
+        let json: str = format_option_message_json(opts, key)
+        let _ = marrow.WorldWrite.send_player_message(
+            player_id,
+            marrow.MSG_KIND_ACTIONBAR | marrow.MSG_FLAG_JSON,
+            json,
+        )
     }
 }
 
-priv fn hk_read_wand_options(meta: component.ComponentInternTable, stack: marrow.StackHandle) -> WandOptions {
-    let mid: u32 = stack_meta_id(stack)
-    if mid == component.META_ID_EMPTY || mid == 0xFFFF_FFFFu32 {
-        return WandOptions.default()
+priv fn hk_opt_key_down(cfg: ClientConfig) -> bool needs { marrow.Input } {
+    if cfg.opt_key != DEFAULT_OPT_KEY {
+        return marrow.Input.key_down(cfg.opt_key)
     }
-    match meta.lookup_by_id(mid) {
-        .Some(raw) => read_wand_options_from_mcp1(raw),
-        .None => WandOptions.default(),
+    if marrow.Input.keybinds_revision() > 0u64 {
+        return marrow.Input.keybind_down(opt_keybind_hash())
     }
+    marrow.Input.key_down(cfg.opt_key)
 }
 
 priv fn hk_build_player_ctx(
@@ -716,6 +780,8 @@ priv fn hk_build_player_ctx(
             sneaking = true
         }
     }
+    let fd_raw: f32 = marrow.WorldRead.player_fall_distance(player_id)
+    let fd: f32 = if std.f32.is_finite(fd_raw) && fd_raw > 0.0f32 { fd_raw } else { 0.0f32 }
     PlayerCtx {
         player_id: player_id,
         dim: fallback_dim,
@@ -725,24 +791,30 @@ priv fn hk_build_player_ctx(
         creative: creative,
         cannot_build: cannot_build,
         sneaking: sneaking,
-        fall_distance: 0.0f32,
+        fall_distance: fd,
     }
 }
 
-priv fn hk_hit_frac_y(player_id: u32, clicked: BlockPos) -> f64 needs { marrow.WorldRead } {
+priv fn hk_event_hit_offset(player_id: u32, clicked: BlockPos) -> (f32, f32, f32) needs { marrow.Core, marrow.WorldRead } {
+    if marrow.Core.event_hit() is .Some(eh) {
+        if eh.valid != 0u8 && std.f32.is_finite(eh.hit_x) && std.f32.is_finite(eh.hit_y) && std.f32.is_finite(eh.hit_z) {
+            return (eh.hit_x, eh.hit_y, eh.hit_z)
+        }
+    }
     if marrow.WorldRead.player_vitals(player_id) is .Some(v) {
         if v.target_kind == marrow.TARGET_BLOCK
             && v.target_bx == clicked.x
             && v.target_by == clicked.y
             && v.target_bz == clicked.z
         {
-            let f: f64 = v.target_y - clicked.y.to_f64()
-            if std.f64.is_finite(f) {
-                return if f < 0.0f64 { 0.0f64 } else if f > 1.0f64 { 1.0f64 } else { f }
-            }
+            return (
+                (v.target_x - clicked.x.to_f64()).to_f32(),
+                (v.target_y - clicked.y.to_f64()).to_f32(),
+                (v.target_z - clicked.z.to_f64()).to_f32(),
+            )
         }
     }
-    0.25f64
+    (0.5f32, 0.25f32, 0.5f32)
 }
 
 priv fn hk_local_is_sneaking() -> bool needs { marrow.WorldRead, marrow.Input } {
@@ -765,14 +837,14 @@ priv fn hk_local_targeting_air() -> bool needs { marrow.WorldRead } {
 priv fn hk_local_hit(cam: marrow.CameraPose) -> HitInfo needs { marrow.WorldRead } {
     if marrow.WorldRead.player_vitals(marrow.LOCAL_PLAYER_ID) is .Some(v) {
         if v.target_kind == marrow.TARGET_BLOCK && v.target_face <= 5u8 {
-            let fy: f64 = v.target_y - v.target_by.to_f64()
-            return HitInfo {
-                is_block: true,
-                dim: cam.dim,
-                pos: BlockPos { x: v.target_bx, y: v.target_by, z: v.target_bz },
-                face: v.target_face,
-                hit_frac_y: if std.f64.is_finite(fy) { fy } else { 0.25f64 },
-            }
+            return hit_block(
+                cam.dim,
+                BlockPos { x: v.target_bx, y: v.target_by, z: v.target_bz },
+                v.target_face,
+                (v.target_x - v.target_bx.to_f64()).to_f32(),
+                (v.target_y - v.target_by.to_f64()).to_f32(),
+                (v.target_z - v.target_bz.to_f64()).to_f32(),
+            )
         }
         if v.target_kind == marrow.TARGET_ENTITY {
             return HitInfo {
@@ -780,7 +852,9 @@ priv fn hk_local_hit(cam: marrow.CameraPose) -> HitInfo needs { marrow.WorldRead
                 dim: cam.dim,
                 pos: pos_floor(marrow.Vec3d { x: cam.x, y: cam.y, z: cam.z }),
                 face: FACE_UP,
-                hit_frac_y: 0.25f64,
+                hit_x: 0.5f32,
+                hit_y: 0.25f32,
+                hit_z: 0.5f32,
             }
         }
     }
@@ -788,13 +862,14 @@ priv fn hk_local_hit(cam: marrow.CameraPose) -> HitInfo needs { marrow.WorldRead
     let origin: marrow.Vec3d = marrow.Vec3d { x: cam.x, y: cam.y, z: cam.z }
     if marrow.WorldRead.raycast_shapes(cam.dim, origin, dir, 4.5f32, marrow.RAYCAST_OUTLINE) is .Some(bh) {
         if bh.face <= 5u8 {
-            return HitInfo {
-                is_block: true,
-                dim: cam.dim,
-                pos: BlockPos { x: bh.x, y: bh.y, z: bh.z },
-                face: bh.face,
-                hit_frac_y: bh.hit_pos.y - bh.y.to_f64(),
-            }
+            return hit_block(
+                cam.dim,
+                BlockPos { x: bh.x, y: bh.y, z: bh.z },
+                bh.face,
+                (bh.hit_pos.x - bh.x.to_f64()).to_f32(),
+                (bh.hit_pos.y - bh.y.to_f64()).to_f32(),
+                (bh.hit_pos.z - bh.z.to_f64()).to_f32(),
+            )
         }
     }
     HitInfo {
@@ -802,7 +877,9 @@ priv fn hk_local_hit(cam: marrow.CameraPose) -> HitInfo needs { marrow.WorldRead
         dim: cam.dim,
         pos: pos_floor(origin),
         face: face_from_vector(dir),
-        hit_frac_y: 0.25f64,
+        hit_x: 0.5f32,
+        hit_y: 0.25f32,
+        hit_z: 0.5f32,
     }
 }
 
@@ -857,6 +934,7 @@ priv fn hk_push_all_meta(meta: component.ComponentInternTable) -> bool needs { m
 
 priv fn hk_clear_client_session(mut c: ClientState) {
     c.screen_open = false
+    c.outline_hidden = false
     c.opt_pressed = false
     c.last_scroll_y = 0.0f32
     c.last_mouse_buttons = 0u32
@@ -870,6 +948,7 @@ priv fn hk_empty_client() -> ClientState {
         last_scroll_y: 0.0f32,
         last_mouse_buttons: 0u32,
         screen_open: false,
+        outline_hidden: false,
         screen_tier: .Stone,
         screen_slot: 0u16,
         screen_opts: WandOptions.default(),

@@ -60,5 +60,6 @@
   "stat.constructionwand.use_wand": "Asa kullanılarak yerleştirilen bloklar",
   "itemGroup.constructionwand.main": "Construction Wand",
   "key.categories.constructionwand": "Construction Wand",
-  "key.constructionwand.opt_key": "OPTKEY"
+  "key.constructionwand.opt_key": "OPTKEY",
+  "key.category.constructionwand.main": "Construction Wand"
 }

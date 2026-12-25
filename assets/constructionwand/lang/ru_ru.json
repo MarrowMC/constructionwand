@@ -60,5 +60,6 @@
   "stat.constructionwand.use_wand": "Блоки, размещённые при помощи Жезла",
   "itemGroup.constructionwand.main": "Construction Wand",
   "key.categories.constructionwand": "Construction Wand",
-  "key.constructionwand.opt_key": "OPTKEY"
+  "key.constructionwand.opt_key": "OPTKEY",
+  "key.category.constructionwand.main": "Construction Wand"
 }

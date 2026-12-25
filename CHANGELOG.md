@@ -2,6 +2,22 @@
 
 All notable changes to this unofficial Marrow port of Construction Wand are documented here.
 
+## 2026-12-26 v0.0.2
+
+### Highlights
+
+Bundles common `c:*` item tags automatically in standalone builds so all wand and core crafting recipes and recipe-unlock advancements work without passing `--include-c-tags`.
+
+### Crafting and Packaging
+
+#### Bug fixes
+
+- Enabled `include_c_tags: true` in `marrow.blood` so standalone `marrow fuse` and registry `.clot` builds include the common `c:*` tags used by wand and core recipes and advancements (`#c:rods/wooden`, `#c:ingots/iron`, `#c:ingots/gold`, `#c:gems/diamond`, `#c:storage_blocks/diamond`, `#c:nether_stars`, `#c:feathers`, and `#c:glass_panes`).
+
+#### Improvements
+
+- Bumped the minimum Marrow SDK constraint to `^0.3.8` for compatibility with Marrow `v0.3.9`.
+
 ## 2026-12-25 v0.0.1
 
 ### Highlights
